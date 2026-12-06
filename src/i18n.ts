@@ -157,6 +157,18 @@ export interface TranslationStrings {
   saveSettingsBtn: string;
   savingSettings: string;
   settingsSavedMsg: string;
+  coverImageLabel: string;
+  coverImageHint: string;
+  uploadCoverBtn: string;
+  changeCoverBtn: string;
+  uploadingCover: string;
+  resetCoverBtn: string;
+  coverUpdatedMsg: string;
+  coverResetMsg: string;
+  coverTooLargeError: string;
+  coverInvalidTypeError: string;
+  coverUsingDefault: string;
+  coverUsingCustom: string;
 }
 
 export const translations: Record<Language, TranslationStrings> = {
@@ -310,6 +322,18 @@ export const translations: Record<Language, TranslationStrings> = {
     saveSettingsBtn: 'Save Changes',
     savingSettings: 'Saving...',
     settingsSavedMsg: 'Program details updated successfully.',
+    coverImageLabel: 'Registration Page Cover Image',
+    coverImageHint: 'Upload a poster or event banner (JPG, PNG, or WebP, max 5 MB) shown on the student registration page.',
+    uploadCoverBtn: 'Upload Cover Image',
+    changeCoverBtn: 'Change Cover Image',
+    uploadingCover: 'Uploading...',
+    resetCoverBtn: 'Reset to Default',
+    coverUpdatedMsg: 'Registration page cover image updated.',
+    coverResetMsg: 'Cover image reset to default.',
+    coverTooLargeError: 'Image is too large. Please choose a file under 5 MB.',
+    coverInvalidTypeError: 'Please select a JPG, PNG, or WebP image file.',
+    coverUsingDefault: 'Default cover active',
+    coverUsingCustom: 'Custom cover active',
   },
   ml: {
     brandName: 'PassEntry',
@@ -461,5 +485,17 @@ export const translations: Record<Language, TranslationStrings> = {
     saveSettingsBtn: 'മാറ്റങ്ങൾ സേവ് ചെയ്യുക',
     savingSettings: 'സേവ് ചെയ്യുന്നു...',
     settingsSavedMsg: 'പ്രോഗ്രാം വിവരങ്ങൾ വിജയകരമായി പുതുക്കി.',
+    coverImageLabel: 'രജിസ്ട്രേഷൻ പേജ് കവർ ഫോട്ടോ',
+    coverImageHint: 'വിദ്യാർത്ഥി രജിസ്ട്രേഷൻ പേജിൽ കാണിക്കേണ്ട പോസ്റ്റർ അല്ലെങ്കിൽ ബാനർ അപ്‌ലോഡ് ചെയ്യാം (JPG, PNG, WebP — പരമാവധി 5 MB).',
+    uploadCoverBtn: 'കവർ ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യുക',
+    changeCoverBtn: 'കവർ ഫോട്ടോ മാറ്റുക',
+    uploadingCover: 'അപ്‌ലോഡ് ചെയ്യുന്നു...',
+    resetCoverBtn: 'ഡിഫോൾട്ട് ആക്കുക',
+    coverUpdatedMsg: 'രജിസ്ട്രേഷൻ പേജ് കവർ ഫോട്ടോ അപ്ഡേറ്റ് ചെയ്തു.',
+    coverResetMsg: 'ഡിഫോൾട്ട് കവർ ഫോട്ടോ പുനഃസ്ഥാപിച്ചു.',
+    coverTooLargeError: 'ഫയൽ വലുപ്പം കൂടുതലാണ്. 5 MB-യിൽ താഴെയുള്ള ഇമേജ് തിരഞ്ഞെടുക്കുക.',
+    coverInvalidTypeError: 'JPG, PNG, അല്ലെങ്കിൽ WebP ഇമേജ് ഫയൽ മാത്രം തിരഞ്ഞെടുക്കുക.',
+    coverUsingDefault: 'ഡിഫോൾട്ട് കവർ',
+    coverUsingCustom: 'കസ്റ്റം കവർ സജീവം',
   },
 };

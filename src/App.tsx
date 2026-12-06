@@ -15,6 +15,7 @@ const FALLBACK_PROGRAM: ProgramConfig = {
   venueMl: 'നാസിറുൽ ഉലൂം മദ്രസ, വെന്നിയൂർ',
   defaultLanguage: 'en',
   registrationOpen: true,
+  coverImageUrl: null,
 };
 
 function getRouteFromPath(pathname: string): AppRoute {
@@ -76,34 +77,28 @@ export default function App() {
             {t.brandName}
           </button>
 
-          {/* Zone 2: Concise single-line navigation links */}
-          <nav
-            aria-label="Primary navigation"
-            className="flex items-center gap-6 text-sm font-medium"
-          >
-            <button
-              type="button"
-              onClick={() => navigateTo('student')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
-                route === 'student'
-                  ? 'text-teal-800 border-teal-700'
-                  : 'text-slate-600 border-transparent hover:text-slate-900'
-              }`}
+          {/* Zone 2: Navigation links only shown inside Admin route (hidden on public Registration page) */}
+          {route === 'admin' && (
+            <nav
+              aria-label="Primary navigation"
+              className="flex items-center gap-6 text-sm font-medium"
             >
-              {t.studentPortal}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('admin')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
-                route === 'admin'
-                  ? 'text-teal-800 border-teal-700'
-                  : 'text-slate-600 border-transparent hover:text-slate-900'
-              }`}
-            >
-              {t.adminPanel}
-            </button>
-          </nav>
+              <button
+                type="button"
+                onClick={() => navigateTo('student')}
+                className="py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 text-slate-600 border-transparent hover:text-slate-900"
+              >
+                {t.studentPortal}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('admin')}
+                className="py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 text-teal-800 border-teal-700"
+              >
+                {t.adminPanel}
+              </button>
+            </nav>
+          )}
 
           {/* Zone 3: Single Language Switch Action */}
           <div className="shrink-0">

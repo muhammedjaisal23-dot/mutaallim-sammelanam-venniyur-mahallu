@@ -12,6 +12,7 @@ export interface ProgramConfig {
   venueMl: string;
   defaultLanguage: Language;
   registrationOpen: boolean;
+  coverImageUrl: string | null;
 }
 
 export interface StudentRegistrationInput {

@@ -56,6 +56,11 @@ export default function StudentRegistrationPage({
   const programName = lang === 'ml' ? program.nameMl || program.name : program.name;
   const programDate = lang === 'ml' ? program.dateMl || program.date : program.date;
   const programVenue = lang === 'ml' ? program.venueMl || program.venue : program.venue;
+  const coverSrc = program.coverImageUrl || HERO_IMAGE_PATH;
+
+  useEffect(() => {
+    setHeroImgFailed(false);
+  }, [coverSrc]);
 
   useEffect(() => {
     let active = true;
@@ -172,10 +177,10 @@ export default function StudentRegistrationPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         {/* Left Column: Editorial Program Showcase */}
         <section className="lg:col-span-5 flex flex-col">
-          <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 flex-1 flex flex-col justify-end min-h-[240px] sm:min-h-[300px] lg:min-h-[560px]">
+          <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 flex-1 flex flex-col justify-end min-h-[260px] sm:min-h-[320px] lg:min-h-[560px]">
             {!heroImgFailed ? (
               <img
-                src={HERO_IMAGE_PATH}
+                src={coverSrc}
                 alt={programName}
                 referrerPolicy="no-referrer"
                 onError={() => setHeroImgFailed(true)}
@@ -185,7 +190,7 @@ export default function StudentRegistrationPage({
               <div className="absolute inset-0 bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900" />
             )}
 
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/55 to-slate-950/15" />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/92 via-slate-950/45 to-slate-950/10" />
 
             <div className="relative z-10 p-6 sm:p-8 space-y-5 text-white">
               <div className="space-y-2">

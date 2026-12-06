@@ -1,18 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
   Download,
+  Image as ImageIcon,
   KeyRound,
   Lock,
   LogOut,
   QrCode,
   RefreshCw,
+  RotateCcw,
   ScanLine,
   Search,
   Settings,
   Trash2,
+  Upload,
   User,
   UserPlus,
   Users,
@@ -72,10 +75,14 @@ export default function AdminDashboard({
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
 
-  // Settings form state
+  // Settings & Cover image state
   const [settingsForm, setSettingsForm] = useState<ProgramConfig>(program);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverMessage, setCoverMessage] = useState<string | null>(null);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const token = session?.token ?? null;
   const isFullAdmin = session?.role === 'owner' || session?.role === 'admin';
@@ -300,6 +307,95 @@ export default function AdminDashboard({
       }
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleCoverFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !token) return;
+
+    setCoverError(null);
+    setCoverMessage(null);
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setCoverError(t.coverInvalidTypeError);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setCoverError(t.coverTooLargeError);
+      return;
+    }
+
+    setUploadingCover(true);
+    try {
+      const imageBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === 'string'
+            ? resolve(reader.result)
+            : reject(new Error('Read failed'));
+        reader.onerror = () => reject(new Error('Read failed'));
+        reader.readAsDataURL(file);
+      });
+
+      const res = await fetch('/api/admin/program/cover', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ imageBase64 }),
+      });
+
+      if (res.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+
+      const data = (await res.json()) as { program?: ProgramConfig; error?: string };
+      if (!res.ok || !data.program) {
+        setCoverError(data.error || t.genericError);
+        return;
+      }
+
+      onProgramUpdated(data.program);
+      setCoverMessage(t.coverUpdatedMsg);
+      window.setTimeout(() => setCoverMessage(null), 3500);
+    } catch {
+      setCoverError(t.genericError);
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  async function handleResetCover() {
+    if (!token) return;
+    setCoverError(null);
+    setCoverMessage(null);
+    setUploadingCover(true);
+    try {
+      const res = await fetch('/api/admin/program/cover', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      const data = (await res.json()) as { program?: ProgramConfig; error?: string };
+      if (!res.ok || !data.program) {
+        setCoverError(data.error || t.genericError);
+        return;
+      }
+      onProgramUpdated(data.program);
+      setCoverMessage(t.coverResetMsg);
+      window.setTimeout(() => setCoverMessage(null), 3500);
+    } catch {
+      setCoverError(t.genericError);
+    } finally {
+      setUploadingCover(false);
     }
   }
 
@@ -898,6 +994,96 @@ export default function AdminDashboard({
               <div className="space-y-1">
                 <h2 className="text-xl font-bold text-slate-900">{t.settingsTitle}</h2>
                 <p className="text-sm text-slate-600">{t.settingsSubtitle}</p>
+              </div>
+
+              {/* Registration Page Cover Photo Manager */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      <ImageIcon className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
+                      <span>{t.coverImageLabel}</span>
+                    </h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">{t.coverImageHint}</p>
+                  </div>
+                  <span className="text-xs font-medium text-slate-600 shrink-0">
+                    {program.coverImageUrl ? t.coverUsingCustom : t.coverUsingDefault}
+                  </span>
+                </div>
+
+                <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200 h-44 sm:h-52">
+                  <img
+                    src={
+                      program.coverImageUrl ||
+                      '/src/assets/images/event_hero_banner_1796466037342.jpg'
+                    }
+                    alt={programName}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent" />
+                  <div className="absolute bottom-3 left-4 right-4 text-white">
+                    <p className="text-xs text-teal-300 font-medium">{t.programDetails}</p>
+                    <p className="text-base font-bold truncate">{programName}</p>
+                  </div>
+                </div>
+
+                {coverMessage && (
+                  <div
+                    role="status"
+                    className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm flex items-center gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{coverMessage}</span>
+                  </div>
+                )}
+
+                {coverError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm flex items-center gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{coverError}</span>
+                  </div>
+                )}
+
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handleCoverFileChange(e)}
+                  className="hidden"
+                />
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={uploadingCover}
+                    onClick={() => coverInputRef.current?.click()}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {uploadingCover
+                        ? t.uploadingCover
+                        : program.coverImageUrl
+                        ? t.changeCoverBtn
+                        : t.uploadCoverBtn}
+                    </span>
+                  </button>
+
+                  {program.coverImageUrl && (
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => void handleResetCover()}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t.resetCoverBtn}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {settingsSaved && (

@@ -9,14 +9,17 @@ import {
   createRegistration,
   createSessionToken,
   createSharedUser,
+  deleteProgramCover,
   deleteRegistrationById,
   deleteSharedUser,
   exportRegistrationsCsv,
   getAdminAuthStatus,
   getProgramConfig,
+  getProgramCover,
   listAllRegistrations,
   listSharedUsers,
   performCheckIn,
+  saveProgramCover,
   updateProgramConfig,
   updateSharedUser,
   verifySessionToken,
@@ -96,10 +99,19 @@ function requireFullAdmin(req: AuthedRequest, res: Response, next: NextFunction)
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '64kb' }));
+  const defaultJsonParser = express.json({ limit: '64kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/admin/program/cover' && req.method === 'POST') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
-  app.use('/api', (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store');
+  app.use('/api', (req, res, next) => {
+    if (req.path !== '/program/cover') {
+      res.setHeader('Cache-Control', 'no-store');
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
@@ -108,6 +120,19 @@ async function startServer() {
 
   app.get('/api/program', (_req, res) => {
     res.json({ program: getProgramConfig() });
+  });
+
+  app.get('/api/program/cover', (_req, res) => {
+    const cover = getProgramCover();
+    if (!cover) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', cover.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(cover.data);
   });
 
   app.post('/api/register', (req, res) => {
@@ -255,6 +280,47 @@ async function startServer() {
       registrationOpen:
         typeof body?.registrationOpen === 'boolean' ? body.registrationOpen : undefined,
     });
+    res.json({ program: updated });
+  });
+
+  app.post(
+    '/api/admin/program/cover',
+    requireFullAdmin,
+    express.json({ limit: '8mb' }),
+    (req, res) => {
+      const body = req.body as Record<string, unknown>;
+      const rawDataUrl = typeof body?.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+      if (!rawDataUrl) {
+        res.status(400).json({ error: 'Image data is required.' });
+        return;
+      }
+
+      // Accept either a raw base64 string or a data:image/(jpeg|png|webp);base64,... string
+      const base64Match = rawDataUrl.match(/^data:image\/(?:jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+      const pureBase64 = base64Match
+        ? base64Match[1]
+        : /^[A-Za-z0-9+/=]+$/.test(rawDataUrl)
+        ? rawDataUrl
+        : null;
+
+      if (!pureBase64) {
+        res.status(400).json({ error: 'Only JPG, PNG, and WebP images are supported.' });
+        return;
+      }
+
+      const buf = Buffer.from(pureBase64, 'base64');
+      const outcome = saveProgramCover(buf);
+      if (!outcome.ok) {
+        res.status(400).json({ error: outcome.reason });
+        return;
+      }
+
+      res.json({ program: outcome.program });
+    }
+  );
+
+  app.delete('/api/admin/program/cover', requireFullAdmin, (_req, res) => {
+    const updated = deleteProgramCover();
     res.json({ program: updated });
   });
 

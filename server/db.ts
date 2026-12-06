@@ -57,6 +57,13 @@ db.exec(`
     UNIQUE(normalized_name, normalized_phone)
   );
 
+  CREATE TABLE IF NOT EXISTS program_cover (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    mime_type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_registrations_ticket ON registrations(ticket_number);
   CREATE INDEX IF NOT EXISTS idx_registrations_created ON registrations(created_at DESC);
 `);
@@ -116,8 +123,102 @@ function cleanText(raw: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
+const getCoverMetaStmt = db.prepare('SELECT updated_at FROM program_cover WHERE id = 1');
+const getCoverDataStmt = db.prepare(
+  'SELECT mime_type, data, updated_at FROM program_cover WHERE id = 1'
+);
+const upsertCoverStmt = db.prepare(`
+  INSERT INTO program_cover (id, mime_type, data, updated_at)
+  VALUES (1, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    mime_type = excluded.mime_type,
+    data = excluded.data,
+    updated_at = excluded.updated_at
+`);
+const deleteCoverStmt = db.prepare('DELETE FROM program_cover WHERE id = 1');
+
+export type AllowedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
+const MAX_COVER_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export function detectAllowedImageMime(buf: Buffer): AllowedImageMime | null {
+  if (buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export function saveProgramCover(
+  dataBuffer: Buffer
+): { ok: true; program: ProgramConfig } | { ok: false; reason: string } {
+  if (!Buffer.isBuffer(dataBuffer) || dataBuffer.length === 0) {
+    return { ok: false, reason: 'Please select an image file to upload.' };
+  }
+  if (dataBuffer.length > MAX_COVER_BYTES) {
+    return { ok: false, reason: 'Cover image must be 5 MB or smaller.' };
+  }
+  const detectedMime = detectAllowedImageMime(dataBuffer);
+  if (!detectedMime) {
+    return { ok: false, reason: 'Only JPG, PNG, and WebP images are supported.' };
+  }
+  const now = new Date().toISOString();
+  upsertCoverStmt.run(detectedMime, dataBuffer, now);
+  return { ok: true, program: getProgramConfig() };
+}
+
+export function getProgramCover(): {
+  mimeType: AllowedImageMime;
+  data: Buffer;
+  updatedAt: string;
+} | null {
+  const row = getCoverDataStmt.get() as
+    | { mime_type: string; data: Uint8Array; updated_at: string }
+    | undefined;
+  if (!row || !row.data) return null;
+  const buf = Buffer.from(row.data);
+  const mime = detectAllowedImageMime(buf);
+  if (!mime) return null;
+  return { mimeType: mime, data: buf, updatedAt: row.updated_at };
+}
+
+export function deleteProgramCover(): ProgramConfig {
+  deleteCoverStmt.run();
+  return getProgramConfig();
+}
+
 export function getProgramConfig(): ProgramConfig {
   const lang = getSetting('default_language', 'en');
+  const coverMeta = getCoverMetaStmt.get() as { updated_at: string } | undefined;
+  const coverVersion = coverMeta?.updated_at
+    ? encodeURIComponent(coverMeta.updated_at)
+    : null;
   return {
     name: getSetting('program_name', DEFAULT_SETTINGS.program_name),
     nameMl: getSetting('program_name_ml', DEFAULT_SETTINGS.program_name_ml),
@@ -127,6 +228,7 @@ export function getProgramConfig(): ProgramConfig {
     venueMl: getSetting('program_venue_ml', DEFAULT_SETTINGS.program_venue_ml),
     defaultLanguage: lang === 'ml' ? 'ml' : 'en',
     registrationOpen: getSetting('registration_open', 'true') === 'true',
+    coverImageUrl: coverVersion ? `/api/program/cover?v=${coverVersion}` : null,
   };
 }
 
