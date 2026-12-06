@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "ProgramConfig": {
+      "title": "ProgramConfig",
+      "description": "Public bilingual program metadata shown on registration page, QR tickets, and poster QR.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Program title in English"
+        },
+        "nameMl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Program title in Malayalam"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Program date and time in English"
+        },
+        "dateMl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Program date and time in Malayalam"
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Venue in English"
+        },
+        "venueMl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Venue in Malayalam"
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "enum": ["en", "ml"],
+          "description": "Default UI language for students"
+        },
+        "registrationOpen": {
+          "type": "boolean",
+          "description": "Whether new student registrations are accepted"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated"
+        }
+      },
+      "required": [
+        "name",
+        "nameMl",
+        "date",
+        "dateMl",
+        "venue",
+        "venueMl",
+        "defaultLanguage",
+        "registrationOpen",
+        "updatedAt"
+      ]
+    },
+    "SharedAccessEntry": {
+      "title": "SharedAccessEntry",
+      "description": "Collaborator email granted shared access to the Admin Panel or Check-In Scanner.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Normalized lowercase Google email address"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "scanner"],
+          "description": "Access level: full admin or check-in scanner staff"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Optional collaborator name or note"
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who granted access"
+        },
+        "addedByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 160,
+          "description": "Email of the admin who granted access"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when access was granted"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when access was last updated"
+        }
+      },
+      "required": [
+        "email",
+        "role",
+        "label",
+        "addedByUid",
+        "addedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentRegistration": {
+      "title": "StudentRegistration",
+      "description": "Private student registration record and unique QR ticket metadata. Keyed by SHA-256 of normalized name and phone for atomic duplicate prevention.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^PE-[A-Z0-9]{4,12}$",
+          "description": "Human-readable unique ticket number"
+        },
+        "qrToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "description": "Encoded QR token referencing the registration ID and ticket number"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student full name"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "description": "Normalized phone number"
+        },
+        "studentClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Student age"
+        },
+        "institution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Student institute"
+        },
+        "place": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student unit"
+        },
+        "checkedIn": {
+          "type": "boolean",
+          "description": "Attendance check-in flag"
+        },
+        "checkedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of check-in or null when pending"
+        },
+        "checkedInBy": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Email of staff who checked in the student or empty string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of registration"
+        }
+      },
+      "required": [
+        "ticketNumber",
+        "qrToken",
+        "name",
+        "phone",
+        "studentClass",
+        "institution",
+        "place",
+        "checkedIn",
+        "checkedInAt",
+        "checkedInBy",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/program/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ProgramConfig"
+      },
+      "description": "Singleton public program configuration document at /program/config."
+    },
+    "/shared_access/{emailId}": {
+      "schema": {
+        "$ref": "#/entities/SharedAccessEntry"
+      },
+      "description": "Shared access email allowlist keyed by sanitized lowercase email ID."
+    },
+    "/registrations/{registrationId}": {
+      "schema": {
+        "$ref": "#/entities/StudentRegistration"
+      },
+      "description": "Private student registrations keyed by SHA-256 hash of normalized name and phone."
+    }
+  }
+}

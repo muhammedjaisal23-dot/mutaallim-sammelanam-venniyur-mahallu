@@ -1,0 +1,6 @@
+{
+  "name": "PassEntry — Program Registration & QR Ticketing",
+  "description": "Bilingual Malayalam and English student program registration, downloadable QR pass tickets, and password-protected admin check-in console.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

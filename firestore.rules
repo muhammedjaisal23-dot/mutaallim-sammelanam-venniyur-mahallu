@@ -1,0 +1,210 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email_verified == true;
+    }
+
+    function emailToDocId(email) {
+      return email.lower().replace('[^a-z0-9\\-]', '_');
+    }
+
+    function isOwnerAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'muhammedjaisal23@gmail.com';
+    }
+
+    function hasSharedAccessDoc() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/shared_access/$(emailToDocId(request.auth.token.email)));
+    }
+
+    function isFullAdmin() {
+      return isOwnerAdmin()
+        || (hasSharedAccessDoc()
+          && get(/databases/$(database)/documents/shared_access/$(emailToDocId(request.auth.token.email))).data.role == 'admin');
+    }
+
+    function isAuthorizedStaff() {
+      return isOwnerAdmin() || hasSharedAccessDoc();
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidProgramConfig(data) {
+      return data.keys().hasAll([
+          'name', 'nameMl', 'date', 'dateMl', 'venue', 'venueMl',
+          'defaultLanguage', 'registrationOpen', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'nameMl', 'date', 'dateMl', 'venue', 'venueMl',
+          'defaultLanguage', 'registrationOpen', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.nameMl is string && data.nameMl.size() >= 1 && data.nameMl.size() <= 120
+        && data.date is string && data.date.size() >= 1 && data.date.size() <= 120
+        && data.dateMl is string && data.dateMl.size() >= 1 && data.dateMl.size() <= 120
+        && data.venue is string && data.venue.size() >= 1 && data.venue.size() <= 160
+        && data.venueMl is string && data.venueMl.size() >= 1 && data.venueMl.size() <= 160
+        && data.defaultLanguage is string && data.defaultLanguage in ['en', 'ml']
+        && data.registrationOpen is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedAccess(data) {
+      return data.keys().hasAll([
+          'email', 'role', 'label', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'role', 'label', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.role is string && data.role in ['admin', 'scanner']
+        && data.label is string && data.label.size() <= 80
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.addedByEmail is string && data.addedByEmail.size() >= 5 && data.addedByEmail.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+          'ticketNumber', 'qrToken', 'name', 'phone', 'studentClass',
+          'institution', 'place', 'checkedIn', 'checkedInAt', 'checkedInBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketNumber', 'qrToken', 'name', 'phone', 'studentClass',
+          'institution', 'place', 'checkedIn', 'checkedInAt', 'checkedInBy', 'createdAt'
+        ])
+        && data.ticketNumber is string && data.ticketNumber.size() >= 6 && data.ticketNumber.size() <= 20
+        && data.ticketNumber.matches('^PE-[A-Z0-9]{4,12}$')
+        && data.qrToken is string && data.qrToken.size() >= 16 && data.qrToken.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20
+        && data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 20
+        && data.institution is string && data.institution.size() >= 1 && data.institution.size() <= 120
+        && data.place is string && data.place.size() >= 1 && data.place.size() <= 80
+        && data.checkedIn is bool
+        && (data.checkedInAt == null || data.checkedInAt is timestamp)
+        && data.checkedInBy is string && data.checkedInBy.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    function isRegistrationOpen() {
+      return !exists(/databases/$(database)/documents/program/config)
+        || get(/databases/$(database)/documents/program/config).data.registrationOpen == true;
+    }
+
+    // --- Collection Rules ---
+
+    // Public program metadata (zero PII)
+    match /program/{docId} {
+      allow get: if isValidId(docId) && docId == 'config';
+      allow list: if false;
+      allow create: if isFullAdmin()
+        && isValidId(docId)
+        && docId == 'config'
+        && isValidProgramConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isFullAdmin()
+        && isValidId(docId)
+        && docId == 'config'
+        && isValidProgramConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameMl', 'date', 'dateMl', 'venue', 'venueMl',
+          'defaultLanguage', 'registrationOpen', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Shared access collaborator allowlist
+    match /shared_access/{emailId} {
+      allow get: if isVerifiedUser()
+        && isValidId(emailId)
+        && (isFullAdmin() || emailId == emailToDocId(request.auth.token.email));
+      allow list: if isFullAdmin() && resource.data.email is string;
+      allow create: if isFullAdmin()
+        && isValidId(emailId)
+        && isValidSharedAccess(incoming())
+        && emailId == emailToDocId(incoming().email)
+        && incoming().addedByUid == request.auth.uid
+        && incoming().addedByEmail == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isFullAdmin()
+        && isValidId(emailId)
+        && isValidSharedAccess(incoming())
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().addedByEmail == existing().addedByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'label', 'updatedAt']);
+      allow delete: if isFullAdmin() && isValidId(emailId);
+    }
+
+    // Private student registrations (create-only for public; read/check-in for authorized staff)
+    match /registrations/{registrationId} {
+      allow get: if isAuthorizedStaff() && isValidId(registrationId);
+      allow list: if isAuthorizedStaff() && resource.data.ticketNumber is string;
+      allow create: if isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().qrToken == ('PE2:' + registrationId + ':' + incoming().ticketNumber)
+        && incoming().checkedIn == false
+        && incoming().checkedInAt == null
+        && incoming().checkedInBy == ''
+        && incoming().createdAt == request.time
+        && isRegistrationOpen();
+      allow update: if isAuthorizedStaff()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().qrToken == existing().qrToken
+        && incoming().name == existing().name
+        && incoming().phone == existing().phone
+        && incoming().studentClass == existing().studentClass
+        && incoming().institution == existing().institution
+        && incoming().place == existing().place
+        && incoming().createdAt == existing().createdAt
+        && (
+          (existing().checkedIn == false
+            && incoming().checkedIn == true
+            && incoming().checkedInAt == request.time
+            && incoming().checkedInBy == request.auth.token.email.lower()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy']))
+          || (isFullAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy']))
+        );
+      allow delete: if isFullAdmin() && isValidId(registrationId);
+    }
+  }
+}
