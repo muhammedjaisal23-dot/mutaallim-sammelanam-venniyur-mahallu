@@ -66,9 +66,21 @@ export interface TranslationStrings {
   tabPosterQr: string;
   tabSettings: string;
 
-  // Shared Access (Username + Password)
+  // Shared Access (Email)
+  googleSignInBtn: string;
+  googleSigningIn: string;
+  googleLoginSubtitle: string;
+  googleAccessDeniedTitle: string;
+  googleAccessDeniedDesc: string;
+  switchGoogleAccountBtn: string;
+  orUsePasswordToggle: string;
+  hidePasswordToggle: string;
   sharedAccessTitle: string;
   sharedAccessSubtitle: string;
+  addEmailLabel: string;
+  addEmailPlaceholder: string;
+  invalidEmailError: string;
+  duplicateEmailError: string;
   addUsernameLabel: string;
   addUsernamePlaceholder: string;
   addPasswordLabel: string;
@@ -100,6 +112,7 @@ export interface TranslationStrings {
   filterAttended: string;
   filterPending: string;
   exportCsvBtn: string;
+  exportPdfBtn: string;
   refreshBtn: string;
   noRegistrationsTitle: string;
   noRegistrationsDesc: string;
@@ -169,6 +182,15 @@ export interface TranslationStrings {
   coverInvalidTypeError: string;
   coverUsingDefault: string;
   coverUsingCustom: string;
+
+  // PWA Install & Offline
+  pwaInstallBtn: string;
+  pwaIosGuideTitle: string;
+  pwaIosGuideSubtitle: string;
+  pwaIosStep1: string;
+  pwaIosStep2: string;
+  pwaCloseBtn: string;
+  pwaOfflineBanner: string;
 }
 
 export const translations: Record<Language, TranslationStrings> = {
@@ -236,8 +258,20 @@ export const translations: Record<Language, TranslationStrings> = {
     tabPosterQr: 'Poster QR',
     tabSettings: 'Program',
 
-    sharedAccessTitle: 'Shared Access',
-    sharedAccessSubtitle: 'Create username and password logins for co-organizers or gate volunteers so they can view registrations and scan QR tickets from their own phones.',
+    googleSignInBtn: 'Sign in with Google',
+    googleSigningIn: 'Signing in with Google...',
+    googleLoginSubtitle: 'Sign in with your authorized Google email address to view registrations, manage cover settings, and scan QR tickets.',
+    googleAccessDeniedTitle: 'Email Not Authorized',
+    googleAccessDeniedDesc: 'Ask the program organizer to add this email address under Shared Access, then try signing in again.',
+    switchGoogleAccountBtn: 'Try Another Google Account',
+    orUsePasswordToggle: 'Or sign in with username & password',
+    hidePasswordToggle: 'Hide username & password login',
+    sharedAccessTitle: 'Shared Access (Email)',
+    sharedAccessSubtitle: 'Add Google email addresses for co-organizers or gate volunteers. They can sign in directly with Google on their own phone—no password needed.',
+    addEmailLabel: 'Email Address',
+    addEmailPlaceholder: 'e.g. volunteer@gmail.com',
+    invalidEmailError: 'Please enter a valid email address.',
+    duplicateEmailError: 'This email already has access.',
     addUsernameLabel: 'Username',
     addUsernamePlaceholder: 'e.g. volunteer1',
     addPasswordLabel: 'Password',
@@ -246,16 +280,16 @@ export const translations: Record<Language, TranslationStrings> = {
     collaboratorNamePlaceholder: 'e.g. Gate Volunteer, Secretary',
     accessRoleLabel: 'Permission Level',
     roleFullAdmin: 'Full Admin',
-    roleFullAdminDesc: 'Manage registrations, scan tickets, edit program details, and add/remove shared users.',
+    roleFullAdminDesc: 'Manage registrations, scan tickets, edit program details, and add/remove shared emails.',
     roleScanner: 'Check-In Staff',
     roleScannerDesc: 'View registration list and scan student QR tickets to mark attendance.',
-    addAccessBtn: 'Create Shared Login',
-    addingAccess: 'Creating...',
+    addAccessBtn: 'Grant Email Access',
+    addingAccess: 'Adding...',
     ownerBadgeLabel: 'Primary Owner',
-    sharedUsersHeading: 'Authorized Accounts',
-    noSharedUsers: 'No shared accounts added yet. Create a username and password above to share access.',
+    sharedUsersHeading: 'Authorized Emails',
+    noSharedUsers: 'No shared emails added yet. Enter a Google email address above to share access.',
     duplicateUsernameError: 'That username is already in use.',
-    accessAddedMsg: 'Shared login created. Share the Admin link, username, and password with them.',
+    accessAddedMsg: 'Email added. Share the Admin link below so they can sign in with Google.',
     revokeAccessBtn: 'Remove',
     adminShareLinkLabel: 'Admin Panel Sign-In Link',
 
@@ -268,6 +302,7 @@ export const translations: Record<Language, TranslationStrings> = {
     filterAttended: 'Attended',
     filterPending: 'Pending',
     exportCsvBtn: 'Export CSV',
+    exportPdfBtn: 'Download PDF',
     refreshBtn: 'Refresh',
     noRegistrationsTitle: 'No registrations yet',
     noRegistrationsDesc: 'Share the Registration QR code on your poster so students can sign up.',
@@ -334,6 +369,14 @@ export const translations: Record<Language, TranslationStrings> = {
     coverInvalidTypeError: 'Please select a JPG, PNG, or WebP image file.',
     coverUsingDefault: 'Default cover active',
     coverUsingCustom: 'Custom cover active',
+
+    pwaInstallBtn: 'Install App',
+    pwaIosGuideTitle: 'Add to Home Screen',
+    pwaIosGuideSubtitle: "Venniyur Mahallu — Muta'allim Sammelanam",
+    pwaIosStep1: 'Tap the Share button in the Safari browser bar.',
+    pwaIosStep2: 'Scroll down and tap Add to Home Screen, then tap Add.',
+    pwaCloseBtn: 'Got it',
+    pwaOfflineBanner: 'You are offline. Reconnect to submit registrations or sync check-ins.',
   },
   ml: {
     brandName: 'PassEntry',
@@ -399,8 +442,20 @@ export const translations: Record<Language, TranslationStrings> = {
     tabPosterQr: 'പോസ്റ്റർ QR',
     tabSettings: 'സെറ്റിംഗ്സ്',
 
-    sharedAccessTitle: 'ഷെയർഡ് ആക്സസ് (യൂസർനെയിം & പാസ്‌വേഡ്)',
-    sharedAccessSubtitle: 'മറ്റ് ഭാരവാഹികൾക്കോ വളണ്ടിയർമാർക്കോ അവരുടെ ഫോണിൽ ലിസ്റ്റ് കാണാനും QR സ്കാൻ ചെയ്യാനും പുതിയ യൂസർനെയിമും പാസ്‌വേഡും ഉണ്ടാക്കി നൽകാം.',
+    googleSignInBtn: 'Google (Email) വഴി ലോഗിൻ ചെയ്യുക',
+    googleSigningIn: 'Google വഴി പരിശോധിക്കുന്നു...',
+    googleLoginSubtitle: 'രജിസ്ട്രേഷനുകൾ കാണാനും QR ടിക്കറ്റ് സ്കാൻ ചെയ്യാനും അനുമതിയുള്ള Google ഇമെയിൽ വഴി ലോഗിൻ ചെയ്യുക.',
+    googleAccessDeniedTitle: 'ഈ ഇമെയിലിന് അനുമതിയില്ല',
+    googleAccessDeniedDesc: 'ഷെയർഡ് ആക്സസിൽ ഈ ഇമെയിൽ ചേർക്കാൻ പ്രധാന അഡ്മിനോട് ആവശ്യപ്പെടുക, തുടർന്ന് വീണ്ടും ലോഗിൻ ചെയ്യുക.',
+    switchGoogleAccountBtn: 'മറ്റൊരു Google അക്കൗണ്ട് തിരഞ്ഞെടുക്കുക',
+    orUsePasswordToggle: 'അല്ലെങ്കിൽ യൂസർനെയിം & പാസ്‌വേഡ് ഉപയോഗിക്കുക',
+    hidePasswordToggle: 'യൂസർനെയിം & പാസ്‌വേഡ് മറയ്ക്കുക',
+    sharedAccessTitle: 'ഷെയർഡ് ആക്സസ് (ഇമെയിൽ വഴി)',
+    sharedAccessSubtitle: 'മറ്റ് ഭാരവാഹികളുടെയോ വളണ്ടിയർമാരുടെയോ Google ഇമെയിൽ വിലാസം ഇവിടെ ചേർക്കാം. അവർക്ക് സ്വന്തം ഫോണിൽ Google വഴി നേരിട്ട് ലോഗിൻ ചെയ്യാം.',
+    addEmailLabel: 'ഇമെയിൽ വിലാസം (Email)',
+    addEmailPlaceholder: 'ഉദാ: volunteer@gmail.com',
+    invalidEmailError: 'ദയവായി ശരിയായ ഇമെയിൽ വിലാസം നൽകുക.',
+    duplicateEmailError: 'ഈ ഇമെയിലിന് ഇതിനകം അനുമതിയുണ്ട്.',
     addUsernameLabel: 'യൂസർനെയിം',
     addUsernamePlaceholder: 'ഉദാ: volunteer1',
     addPasswordLabel: 'പാസ്‌വേഡ്',
@@ -409,16 +464,16 @@ export const translations: Record<Language, TranslationStrings> = {
     collaboratorNamePlaceholder: 'ഉദാ: വളണ്ടിയർ, സെക്രട്ടറി',
     accessRoleLabel: 'അനുമതി നില',
     roleFullAdmin: 'ഫുൾ അഡ്മിൻ (Full Admin)',
-    roleFullAdminDesc: 'രജിസ്ട്രേഷനുകൾ നിയന്ത്രിക്കാനും സ്കാൻ ചെയ്യാനും പ്രോഗ്രാം വിവരങ്ങളും ഷെയർഡ് ആക്സസും മാറ്റാനും കഴിയും.',
+    roleFullAdminDesc: 'രജിസ്ട്രേഷനുകൾ നിയന്ത്രിക്കാനും സ്കാൻ ചെയ്യാനും പ്രോഗ്രാം വിവരങ്ങളും ഇമെയിൽ ആക്സസും മാറ്റാനും കഴിയും.',
     roleScanner: 'ചെക്ക്-ഇൻ സ്റ്റാഫ് (Check-In)',
     roleScannerDesc: 'ലിസ്റ്റ് കാണാനും വിദ്യാർത്ഥികളുടെ QR ടിക്കറ്റ് സ്കാൻ ചെയ്ത് ഹാജർ രേഖപ്പെടുത്താനും കഴിയും.',
-    addAccessBtn: 'യൂസർ ചേർക്കുക',
+    addAccessBtn: 'ഇമെയിൽ ആക്സസ് നൽകുക',
     addingAccess: 'ചേർക്കുന്നു...',
     ownerBadgeLabel: 'പ്രധാന അഡ്മിൻ',
-    sharedUsersHeading: 'അനുമതിയുള്ള അക്കൗണ്ടുകൾ',
-    noSharedUsers: 'ഇതുവരെ അധിക അക്കൗണ്ടുകൾ ചേർത്തിട്ടില്ല. മുകളിൽ യൂസർനെയിമും പാസ്‌വേഡും നൽകി ആക്സസ് ഷെയർ ചെയ്യാം.',
+    sharedUsersHeading: 'അനുമതിയുള്ള ഇമെയിലുകൾ',
+    noSharedUsers: 'ഇതുവരെ അധിക ഇമെയിലുകൾ ചേർത്തിട്ടില്ല. മുകളിൽ ഇമെയിൽ നൽകി ആക്സസ് ഷെയർ ചെയ്യാം.',
     duplicateUsernameError: 'ഈ യൂസർനെയിം ഇതിനകം നിലവിലുണ്ട്.',
-    accessAddedMsg: 'ഷെയർഡ് ലോഗിൻ തയ്യാറായി. അഡ്മിൻ ലിങ്കും യൂസർനെയിമും പാസ്‌വേഡും അവർക്ക് നൽകാം.',
+    accessAddedMsg: 'ഇമെയിൽ ചേർത്തു. താഴെയുള്ള അഡ്മിൻ ലിങ്ക് ഷെയർ ചെയ്താൽ അവർക്ക് Google വഴി ലോഗിൻ ചെയ്യാം.',
     revokeAccessBtn: 'നീക്കം ചെയ്യുക',
     adminShareLinkLabel: 'അഡ്മിൻ സൈൻ ഇൻ ലിങ്ക്',
 
@@ -431,6 +486,7 @@ export const translations: Record<Language, TranslationStrings> = {
     filterAttended: 'പങ്കെടുത്തവർ',
     filterPending: 'ബാക്കിയുള്ളവർ',
     exportCsvBtn: 'Excel (CSV)',
+    exportPdfBtn: 'PDF ഡൗൺലോഡ്',
     refreshBtn: 'പുതുക്കുക',
     noRegistrationsTitle: 'ഇതുവരെ രജിസ്ട്രേഷനുകളില്ല',
     noRegistrationsDesc: 'പോസ്റ്ററിലെ രജിസ്ട്രേഷൻ QR ഷെയർ ചെയ്യുമ്പോൾ വിദ്യാർത്ഥികൾ ഇവിടെ ലിസ്റ്റ് ചെയ്യപ്പെടും.',
@@ -497,5 +553,13 @@ export const translations: Record<Language, TranslationStrings> = {
     coverInvalidTypeError: 'JPG, PNG, അല്ലെങ്കിൽ WebP ഇമേജ് ഫയൽ മാത്രം തിരഞ്ഞെടുക്കുക.',
     coverUsingDefault: 'ഡിഫോൾട്ട് കവർ',
     coverUsingCustom: 'കസ്റ്റം കവർ സജീവം',
+
+    pwaInstallBtn: 'ആപ്പ് ഇൻസ്റ്റാൾ',
+    pwaIosGuideTitle: 'ഹോം സ്ക്രീനിലേക്ക് ചേർക്കുക',
+    pwaIosGuideSubtitle: 'വെന്നിയൂർ മഹല്ല് — മുതഅല്ലിം സമ്മേളനം',
+    pwaIosStep1: 'Safari ബ്രൗസറിന്റെ താഴെയുള്ള Share ബട്ടൺ അമർത്തുക.',
+    pwaIosStep2: 'താഴേക്ക് സ്ക്രോൾ ചെയ്ത് Add to Home Screen തിരഞ്ഞെടുക്കുക.',
+    pwaCloseBtn: 'അടയ്ക്കുക',
+    pwaOfflineBanner: 'ഇന്റർനെറ്റ് ബന്ധമില്ല. രജിസ്ട്രേഷൻ നൽകാനും ചെക്ക്-ഇൻ ചെയ്യാനും ഓൺലൈനിലേക്ക് വരുക.',
   },
 };

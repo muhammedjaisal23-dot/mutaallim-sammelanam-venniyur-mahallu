@@ -1,34 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import type { AdminSession, Language, ProgramConfig } from './types';
 import { translations } from './i18n';
 import StudentRegistrationPage from './components/StudentRegistrationPage';
-import AdminDashboard from './components/AdminDashboard';
+import PWAInstallButton from './components/PWAInstallButton';
+import OfflineIndicator from './components/OfflineIndicator';
+import {
+  DEFAULT_PROGRAM_CONFIG,
+  fetchProgramConfigAndCover,
+} from './services/firestoreService';
+
+const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 
 type AppRoute = 'student' | 'admin';
 
-const FALLBACK_PROGRAM: ProgramConfig = {
-  name: "Muta'allim Sammelanam",
-  nameMl: 'മുതഅല്ലിം സമ്മേളനം',
-  date: 'Friday, 11 December 2026, 09:30 AM – 06:00 PM',
-  dateMl: '2026 ഡിസംബർ 11, വെള്ളി, രാവിലെ 9:30 മുതൽ വൈകുന്നേരം 6:00 വരെ',
-  venue: 'Nasirul Ulum Madrasa, Venniyur',
-  venueMl: 'നാസിറുൽ ഉലൂം മദ്രസ, വെന്നിയൂർ',
-  defaultLanguage: 'en',
-  registrationOpen: true,
-  coverImageUrl: null,
-};
-
 function getRouteFromPath(pathname: string): AppRoute {
-  return pathname.startsWith('/admin') ? 'admin' : 'student';
+  return pathname.startsWith('/register') ? 'student' : 'admin';
 }
 
 export default function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
     getRouteFromPath(window.location.pathname)
   );
-  const [program, setProgram] = useState<ProgramConfig>(FALLBACK_PROGRAM);
-  const [lang, setLang] = useState<Language>('en');
+  const [program, setProgram] = useState<ProgramConfig>(DEFAULT_PROGRAM_CONFIG);
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const lang: Language = 'en';
 
   useEffect(() => {
     const onPopState = () => {
@@ -39,21 +34,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/program')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { program?: ProgramConfig } | null) => {
-        if (data?.program) {
-          setProgram(data.program);
-          setLang(data.program.defaultLanguage);
-        }
-      })
-      .catch(() => {
-        // Keep fallback program details if initial fetch fails
-      });
+    let active = true;
+    void fetchProgramConfigAndCover().then((loaded) => {
+      if (active) {
+        setProgram(loaded);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   function navigateTo(next: AppRoute) {
-    const targetPath = next === 'admin' ? '/admin' : '/';
+    const targetPath = next === 'student' ? '/register' : '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -65,19 +58,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Strict 3-Zone Top Bar Contract */}
+      {/* Clean Top Bar (Admin Panel is home /; Admin link stays hidden on /register) */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6">
+          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
-            onClick={() => navigateTo('student')}
+            onClick={() => navigateTo(route === 'student' ? 'student' : 'admin')}
             className="text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t.brandName}
           </button>
 
-          {/* Zone 2: Navigation links only shown inside Admin route (hidden on public Registration page) */}
+          {/* Zone 2: Navigation links only shown inside Admin Panel */}
           {route === 'admin' && (
             <nav
               aria-label="Primary navigation"
@@ -85,30 +78,24 @@ export default function App() {
             >
               <button
                 type="button"
-                onClick={() => navigateTo('student')}
-                className="py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 text-slate-600 border-transparent hover:text-slate-900"
-              >
-                {t.studentPortal}
-              </button>
-              <button
-                type="button"
                 onClick={() => navigateTo('admin')}
                 className="py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 text-teal-800 border-teal-700"
               >
                 {t.adminPanel}
               </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('student')}
+                className="py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 text-slate-600 border-transparent hover:text-slate-900"
+              >
+                {t.studentPortal}
+              </button>
             </nav>
           )}
 
-          {/* Zone 3: Single Language Switch Action */}
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={() => setLang((prev) => (prev === 'en' ? 'ml' : 'en'))}
-              className="min-h-[36px] px-3.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {lang === 'en' ? 'മലയാളം' : 'English'}
-            </button>
+          {/* Zone 3: Install App button (when eligible) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton lang={lang} />
           </div>
         </div>
       </header>
@@ -117,16 +104,26 @@ export default function App() {
         {route === 'student' ? (
           <StudentRegistrationPage program={program} lang={lang} />
         ) : (
-          <AdminDashboard
-            program={program}
-            lang={lang}
-            session={adminSession}
-            onSetSession={setAdminSession}
-            onProgramUpdated={setProgram}
-            onNavigateStudent={() => navigateTo('student')}
-          />
+          <Suspense
+            fallback={
+              <div className="max-w-md mx-auto px-4 py-16">
+                <div className="h-56 bg-white border border-slate-200 rounded-2xl animate-pulse" />
+              </div>
+            }
+          >
+            <AdminDashboard
+              program={program}
+              lang={lang}
+              session={adminSession}
+              onSetSession={setAdminSession}
+              onProgramUpdated={setProgram}
+              onNavigateStudent={() => navigateTo('student')}
+            />
+          </Suspense>
         )}
       </div>
+
+      <OfflineIndicator lang={lang} />
     </div>
   );
 }

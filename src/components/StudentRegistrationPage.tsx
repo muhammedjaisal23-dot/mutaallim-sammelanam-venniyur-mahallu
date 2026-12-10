@@ -13,8 +13,10 @@ import {
 import type { Language, ProgramConfig, TicketRecord } from '../types';
 import { translations } from '../i18n';
 import { downloadTicketPng } from '../utils/canvasExport';
+import { registerStudentInFirestore } from '../services/firestoreService';
+import heroBannerImg from '../assets/images/event_hero_banner_1796466037342.jpg';
 
-const HERO_IMAGE_PATH = '/src/assets/images/event_hero_banner_1796466037342.jpg';
+const HERO_IMAGE_PATH = heroBannerImg;
 
 const UNIT_OPTIONS = [
   'Venniyur',
@@ -108,41 +110,29 @@ export default function StudentRegistrationPage({
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: trimmedName,
-          phone: phone.trim(),
-          studentClass: trimmedClass,
-          institution: trimmedInstitution,
-          place: trimmedPlace,
-        }),
+      const outcome = await registerStudentInFirestore({
+        name: trimmedName,
+        phone: phone.trim(),
+        studentClass: trimmedClass,
+        institution: trimmedInstitution,
+        place: trimmedPlace,
       });
 
-      const data = (await res.json()) as {
-        ticket?: TicketRecord;
-        code?: string;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        if (res.status === 409 || data.code === 'DUPLICATE') {
+      if (!outcome.ok) {
+        if (outcome.code === 'DUPLICATE') {
           setErrorMsg(t.duplicateError);
-        } else if (data.code === 'CLOSED') {
+        } else if (outcome.code === 'CLOSED') {
           setErrorMsg(t.registrationClosedDesc);
-        } else if (data.code === 'VALIDATION') {
+        } else if (outcome.code === 'VALIDATION') {
           setErrorMsg(t.validationRequired);
         } else {
-          setErrorMsg(data.error || t.genericError);
+          setErrorMsg(outcome.message || t.genericError);
         }
         return;
       }
 
-      if (data.ticket) {
-        setTicket(data.ticket);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+      setTicket(outcome.ticket);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setErrorMsg(t.genericError);
     } finally {
@@ -194,8 +184,8 @@ export default function StudentRegistrationPage({
 
             <div className="relative z-10 p-6 sm:p-8 space-y-5 text-white">
               <div className="space-y-2">
-                <p className="text-xs font-medium tracking-wide text-teal-300">
-                  {t.programDetails}
+                <p className="text-xs font-semibold tracking-wide text-teal-300">
+                  Venniyur Mahallu Sammelanam · December 25, 26, 27
                 </p>
                 <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-balance leading-tight">
                   {programName}
@@ -219,9 +209,16 @@ export default function StudentRegistrationPage({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-white/10 flex items-center gap-2 text-xs text-slate-300">
-                <Lock className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
-                <span>{t.privacyNote}</span>
+              <div className="pt-3 border-t border-white/15 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-teal-300 tracking-wide">
+                    Media · Project Council
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-xs text-slate-300">
+                  <Lock className="w-3.5 h-3.5 text-teal-300 shrink-0" aria-hidden="true" />
+                  <span>{t.privacyNote}</span>
+                </div>
               </div>
             </div>
           </div>

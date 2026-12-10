@@ -12,12 +12,12 @@ import {
 } from 'lucide-react';
 import type { CheckInResult, Language } from '../types';
 import { translations } from '../i18n';
+import { performCheckInInFirestore } from '../services/firestoreService';
 
 interface QrCheckInScannerProps {
-  token: string;
+  staffEmail: string;
   lang: Language;
-  onAuthExpired: () => void;
-  onCheckInSuccess: () => void;
+  onCheckInSuccess?: () => void;
 }
 
 function playFeedbackTone(kind: 'success' | 'warning' | 'error') {
@@ -63,9 +63,8 @@ function playFeedbackTone(kind: 'success' | 'warning' | 'error') {
 }
 
 export default function QrCheckInScanner({
-  token,
+  staffEmail,
   lang,
-  onAuthExpired,
   onCheckInSuccess,
 }: QrCheckInScannerProps) {
   const t = translations[lang];
@@ -105,27 +104,12 @@ export default function QrCheckInScanner({
       setCameraError(null);
 
       try {
-        const res = await fetch('/api/admin/checkin', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ code: code.trim(), manual }),
-        });
-
-        if (res.status === 401) {
-          await stopCamera();
-          onAuthExpired();
-          return;
-        }
-
-        const data = (await res.json()) as CheckInResult;
+        const data = await performCheckInInFirestore(code.trim(), manual, staffEmail);
         setResult(data);
 
         if (data.status === 'checked_in') {
           playFeedbackTone('success');
-          onCheckInSuccess();
+          onCheckInSuccess?.();
         } else if (data.status === 'already_checked_in') {
           playFeedbackTone('warning');
         } else {
@@ -139,7 +123,7 @@ export default function QrCheckInScanner({
         busyRef.current = false;
       }
     },
-    [token, onAuthExpired, onCheckInSuccess, stopCamera, t.genericError]
+    [staffEmail, onCheckInSuccess, t.genericError]
   );
 
   const startCamera = useCallback(async () => {
@@ -198,7 +182,7 @@ export default function QrCheckInScanner({
   function formatCheckInTime(iso: string | null): string {
     if (!iso) return '';
     try {
-      return new Date(iso).toLocaleString(lang === 'ml' ? 'ml-IN' : 'en-IN', {
+      return new Date(iso).toLocaleString('en-IN', {
         dateStyle: 'medium',
         timeStyle: 'short',
       });

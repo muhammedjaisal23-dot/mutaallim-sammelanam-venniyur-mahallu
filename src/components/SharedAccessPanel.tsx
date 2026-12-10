@@ -4,120 +4,91 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  KeyRound,
+  Mail,
   Shield,
   Trash2,
-  User,
   UserPlus,
 } from 'lucide-react';
-import type { Language, SharedRole, SharedUserAccount } from '../types';
+import type { Language, SharedEmailAccount, SharedRole } from '../types';
 import { translations } from '../i18n';
+import {
+  addSharedAccessEmailToFirestore,
+  listSharedAccessEmailsFromFirestore,
+  removeSharedAccessEmailFromFirestore,
+  updateSharedAccessRoleInFirestore,
+} from '../services/firestoreService';
 
 interface SharedAccessPanelProps {
-  token: string;
   lang: Language;
-  onAuthExpired: () => void;
 }
 
-export default function SharedAccessPanel({
-  token,
-  lang,
-  onAuthExpired,
-}: SharedAccessPanelProps) {
+export default function SharedAccessPanel({ lang }: SharedAccessPanelProps) {
   const t = translations[lang];
 
-  const [users, setUsers] = useState<SharedUserAccount[]>([]);
+  const [accounts, setAccounts] = useState<SharedEmailAccount[]>([]);
   const [loading, setLoading] = useState(true);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('');
   const [label, setLabel] = useState('');
   const [role, setRole] = useState<SharedRole>('scanner');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
-  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const adminUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/admin` : '/admin';
+    typeof window !== 'undefined' ? `${window.location.origin}/` : '/';
 
-  const fetchUsers = useCallback(async () => {
+  const fetchSharedEmails = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/users', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        onAuthExpired();
-        return;
-      }
-      if (!res.ok) throw new Error('Failed to load shared users');
-      const data = (await res.json()) as { users: SharedUserAccount[] };
-      setUsers(data.users || []);
+      const list = await listSharedAccessEmailsFromFirestore();
+      setAccounts(list);
     } catch {
       setErrorMsg(t.genericError);
     } finally {
       setLoading(false);
     }
-  }, [token, onAuthExpired, t.genericError]);
+  }, [t.genericError]);
 
   useEffect(() => {
-    void fetchUsers();
-  }, [fetchUsers]);
+    void fetchSharedEmails();
+  }, [fetchSharedEmails]);
 
-  async function handleCreateUser(e: React.FormEvent) {
+  async function handleAddEmail(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    const trimmedUser = username.trim();
-    if (!/^[a-zA-Z0-9._-]{3,40}$/.test(trimmedUser)) {
-      setErrorMsg(t.usernameInvalid);
-      return;
-    }
-    if (password.length < 6) {
-      setErrorMsg(t.passwordTooShort);
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setErrorMsg(t.invalidEmailError);
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/admin/users', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          username: trimmedUser,
-          password,
-          role,
-          label: label.trim(),
-        }),
+      const outcome = await addSharedAccessEmailToFirestore({
+        email: normalizedEmail,
+        role,
+        label: label.trim(),
       });
 
-      if (res.status === 401) {
-        onAuthExpired();
-        return;
-      }
-
-      const data = (await res.json()) as { code?: string; error?: string };
-      if (!res.ok) {
-        if (res.status === 409 || data.code === 'DUPLICATE') {
-          setErrorMsg(t.duplicateUsernameError);
+      if (!outcome.ok) {
+        if (outcome.code === 'DUPLICATE') {
+          setErrorMsg(t.duplicateEmailError);
         } else {
-          setErrorMsg(data.error || t.genericError);
+          setErrorMsg(outcome.reason || t.genericError);
         }
         return;
       }
 
-      setUsername('');
-      setPassword('');
+      setEmail('');
       setLabel('');
       setSuccessMsg(t.accessAddedMsg);
       window.setTimeout(() => setSuccessMsg(null), 4000);
-      await fetchUsers();
+      await fetchSharedEmails();
     } catch {
       setErrorMsg(t.genericError);
     } finally {
@@ -125,25 +96,14 @@ export default function SharedAccessPanel({
     }
   }
 
-  async function handleToggleRole(account: SharedUserAccount) {
+  async function handleToggleRole(account: SharedEmailAccount) {
     if (account.role === 'owner') return;
     const nextRole: SharedRole = account.role === 'admin' ? 'scanner' : 'admin';
     setUpdatingId(account.id);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/admin/users/${account.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ role: nextRole }),
-      });
-      if (res.status === 401) {
-        onAuthExpired();
-        return;
-      }
-      await fetchUsers();
+      await updateSharedAccessRoleInFirestore(account.id, nextRole);
+      await fetchSharedEmails();
     } catch {
       setErrorMsg(t.genericError);
     } finally {
@@ -151,19 +111,12 @@ export default function SharedAccessPanel({
     }
   }
 
-  async function handleDeleteUser(id: number) {
+  async function handleDeleteEmail(id: string) {
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/admin/users/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        onAuthExpired();
-        return;
-      }
+      await removeSharedAccessEmailFromFirestore(id);
       setPendingDeleteId(null);
-      await fetchUsers();
+      await fetchSharedEmails();
     } catch {
       setErrorMsg(t.genericError);
     }
@@ -179,12 +132,12 @@ export default function SharedAccessPanel({
     }
   }
 
-  const sharedAccounts = users.filter((u) => u.role !== 'owner');
-  const ownerAccounts = users.filter((u) => u.role === 'owner');
+  const ownerAccounts = accounts.filter((a) => a.role === 'owner');
+  const sharedAccounts = accounts.filter((a) => a.role !== 'owner');
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Create Shared Username + Password Form */}
+      {/* Left: Grant Access by Email Form */}
       <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
         <div className="space-y-1.5">
           <h2 className="text-lg font-bold text-slate-900">{t.sharedAccessTitle}</h2>
@@ -211,52 +164,27 @@ export default function SharedAccessPanel({
           </div>
         )}
 
-        <form onSubmit={handleCreateUser} className="space-y-4">
+        <form onSubmit={handleAddEmail} className="space-y-4">
           <div>
             <label
-              htmlFor="shared-username"
+              htmlFor="shared-email"
               className="block text-sm font-medium text-slate-800 mb-1.5"
             >
-              {t.addUsernameLabel} <span className="text-red-600">*</span>
+              {t.addEmailLabel} <span className="text-red-600">*</span>
             </label>
             <div className="relative">
-              <User
+              <Mail
                 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
               />
               <input
-                id="shared-username"
-                type="text"
+                id="shared-email"
+                type="email"
                 required
-                autoComplete="off"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={t.addUsernamePlaceholder}
-                className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="shared-password"
-              className="block text-sm font-medium text-slate-800 mb-1.5"
-            >
-              {t.addPasswordLabel} <span className="text-red-600">*</span>
-            </label>
-            <div className="relative">
-              <KeyRound
-                className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                id="shared-password"
-                type="password"
-                required
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.addPasswordPlaceholder}
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={t.addEmailPlaceholder}
                 className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
               />
             </div>
@@ -358,12 +286,12 @@ export default function SharedAccessPanel({
         </div>
       </div>
 
-      {/* Right: Authorized Accounts List */}
+      {/* Right: Authorized Emails List */}
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-900">{t.sharedUsersHeading}</h3>
           <span className="text-xs font-mono text-slate-500 tabular-nums">
-            {users.length}
+            {accounts.length}
           </span>
         </div>
 
@@ -378,14 +306,14 @@ export default function SharedAccessPanel({
             <>
               {ownerAccounts.map((owner) => (
                 <div
-                  key={`owner-${owner.id}-${owner.username}`}
+                  key={`owner-${owner.email}`}
                   className="px-6 py-4 flex items-center justify-between gap-4 bg-slate-50/60"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <Shield className="w-4 h-4 text-teal-700 shrink-0" aria-hidden="true" />
-                      <p className="text-sm font-semibold text-slate-900 font-mono truncate">
-                        {owner.username}
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {owner.email}
                       </p>
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -406,8 +334,8 @@ export default function SharedAccessPanel({
                     className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 font-mono truncate">
-                        {account.username}
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {account.email}
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {account.label ? `${account.label} · ` : ''}
@@ -429,7 +357,7 @@ export default function SharedAccessPanel({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => void handleDeleteUser(account.id)}
+                            onClick={() => void handleDeleteEmail(account.id)}
                             className="min-h-[36px] px-3 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                           >
                             {t.revokeAccessBtn}

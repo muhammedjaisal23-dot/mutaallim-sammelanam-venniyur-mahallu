@@ -17,7 +17,7 @@ export default function PosterQrPanel({ program, lang }: PosterQrPanelProps) {
   const [downloadingCard, setDownloadingCard] = useState(false);
 
   const registrationUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}/` : '/';
+    typeof window !== 'undefined' ? `${window.location.origin}/register` : '/register';
 
   const programName = lang === 'ml' ? program.nameMl || program.name : program.name;
   const programDate = lang === 'ml' ? program.dateMl || program.date : program.date;
@@ -66,7 +66,9 @@ export default function PosterQrPanel({ program, lang }: PosterQrPanelProps) {
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Poster Preview Card */}
       <div className="lg:col-span-5 bg-slate-900 text-white rounded-2xl p-6 sm:p-8 flex flex-col items-center text-center border border-slate-800">
-        <p className="text-xs font-medium text-teal-300">{t.registerTitle}</p>
+        <p className="text-xs font-semibold text-teal-300">
+          Venniyur Mahallu Sammelanam · December 25, 26, 27
+        </p>
         <h3 className="mt-1.5 text-xl sm:text-2xl font-bold tracking-tight text-balance">
           {programName}
         </h3>
@@ -86,6 +88,10 @@ export default function PosterQrPanel({ program, lang }: PosterQrPanelProps) {
           )}
           <p className="mt-2.5 text-sm font-bold text-teal-800">{t.scanToRegisterLabel}</p>
         </div>
+
+        <p className="mt-5 text-xs font-semibold tracking-wide text-slate-400">
+          Media · Project Council
+        </p>
       </div>
 
       {/* Controls & Download Options */}

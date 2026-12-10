@@ -1,27 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Download,
+  FileText,
   Image as ImageIcon,
-  KeyRound,
-  Lock,
   LogOut,
+  Mail,
+  MapPin,
   QrCode,
-  RefreshCw,
   RotateCcw,
   ScanLine,
   Search,
   Settings,
   Trash2,
   Upload,
-  User,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { auth, googleProvider } from '../firebase';
 import type {
-  AdminAuthStatus,
   AdminSession,
   AdminStats,
   Language,
@@ -29,12 +30,36 @@ import type {
   TicketRecord,
 } from '../types';
 import { translations } from '../i18n';
+import {
+  deleteProgramCoverFromFirestore,
+  deleteRegistrationFromFirestore,
+  downloadRegistrationsCsv,
+  performCheckInInFirestore,
+  resolveFirestoreStaffRole,
+  saveProgramConfigToFirestore,
+  subscribeRegistrationsInFirestore,
+  uploadProgramCoverToFirestore,
+} from '../services/firestoreService';
 import QrCheckInScanner from './QrCheckInScanner';
 import PosterQrPanel from './PosterQrPanel';
 import SharedAccessPanel from './SharedAccessPanel';
+import heroBannerImg from '../assets/images/event_hero_banner_1796466037342.jpg';
 
 type AdminTab = 'registrations' | 'checkin' | 'shared' | 'poster' | 'settings';
 type StatusFilter = 'all' | 'attended' | 'pending';
+
+const UNIT_OPTIONS = [
+  'Venniyur',
+  'Apley West',
+  'Milad Nagar',
+  'Hidaya Nagar',
+  'Badriya Nagar',
+  'Aarumada',
+  'Kodimaram',
+  'Kulangara',
+  'Perumpuzha',
+  'Nellikkachena',
+] as const;
 
 interface AdminDashboardProps {
   program: ProgramConfig;
@@ -55,13 +80,11 @@ export default function AdminDashboard({
 }: AdminDashboardProps) {
   const t = translations[lang];
 
-  // Auth / First-run setup state
-  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [authLoading, setAuthLoading] = useState(false);
+  // Google Email Authentication state (backed by Firebase Auth + Firestore roles)
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [deniedEmail, setDeniedEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const signedOutManuallyRef = useRef(false);
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState<AdminTab>('registrations');
@@ -71,9 +94,10 @@ export default function AdminDashboard({
   const [dataError, setDataError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [unitFilter, setUnitFilter] = useState<string>('all');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
-  const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Settings & Cover image state
   const [settingsForm, setSettingsForm] = useState<ProgramConfig>(program);
@@ -84,198 +108,199 @@ export default function AdminDashboard({
   const [coverError, setCoverError] = useState<string | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
-  const token = session?.token ?? null;
   const isFullAdmin = session?.role === 'owner' || session?.role === 'admin';
 
   useEffect(() => {
     setSettingsForm(program);
   }, [program]);
 
+  const authorizeFirebaseUser = useCallback(
+    async (fbUser: { uid: string; email: string | null; displayName: string | null }) => {
+      const email = (fbUser.email || '').trim().toLowerCase();
+      if (!email) {
+        setDeniedEmail('');
+        return;
+      }
+
+      setGoogleLoading(true);
+      setAuthError(null);
+      setDeniedEmail(null);
+      try {
+        const role = await resolveFirestoreStaffRole(email);
+        if (!role) {
+          setDeniedEmail(email);
+          return;
+        }
+        setActiveTab('registrations');
+        onSetSession({
+          uid: fbUser.uid,
+          username: fbUser.displayName || email,
+          email,
+          displayName: fbUser.displayName || undefined,
+          role,
+        });
+      } catch {
+        setAuthError(t.genericError);
+      } finally {
+        setGoogleLoading(false);
+      }
+    },
+    [onSetSession, t.genericError]
+  );
+
   useEffect(() => {
     if (session) return;
-    fetch('/api/admin/auth-status')
-      .then((res) => res.json())
-      .then((data: AdminAuthStatus) => setAuthStatus(data))
-      .catch(() => setAuthStatus({ needsSetup: false, envConfigured: false }));
-  }, [session]);
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser || signedOutManuallyRef.current) return;
+      void authorizeFirebaseUser(fbUser);
+    });
+    return () => unsubscribe();
+  }, [session, authorizeFirebaseUser]);
 
-  const handleAuthExpired = useCallback(() => {
+  async function handleGoogleSignIn() {
+    signedOutManuallyRef.current = false;
+    setAuthError(null);
+    setDeniedEmail(null);
+    setGoogleLoading(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      await authorizeFirebaseUser(cred.user);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setAuthError(t.genericError);
+      }
+      setGoogleLoading(false);
+    }
+  }
+
+  async function handleSignOut() {
+    signedOutManuallyRef.current = true;
+    setDeniedEmail(null);
+    setAuthError(null);
     onSetSession(null);
-    setAuthError(t.adminLoginSubtitle);
-  }, [onSetSession, t.adminLoginSubtitle]);
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore Firebase sign-out error
+    }
+  }
 
-  const fetchRegistrations = useCallback(async () => {
-    if (!token) return;
+  // Real-time Cloud Firestore subscription for registrations
+  useEffect(() => {
+    if (!session) return;
     setLoadingData(true);
     setDataError(null);
-    try {
-      const res = await fetch('/api/admin/registrations', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
+
+    const unsubscribe = subscribeRegistrationsInFirestore(
+      (items, nextStats) => {
+        setRegistrations(items);
+        setStats(nextStats);
+        setLoadingData(false);
+        setDataError(null);
+      },
+      () => {
+        setDataError(t.genericError);
+        setLoadingData(false);
       }
-      if (!res.ok) throw new Error('Failed to load registrations');
-      const data = (await res.json()) as {
-        registrations: TicketRecord[];
-        stats: AdminStats;
-      };
-      setRegistrations(data.registrations);
-      setStats(data.stats);
+    );
+
+    return () => unsubscribe();
+  }, [session, t.genericError]);
+
+  const unitCounts = new Map<string, number>();
+  const extraUnits: string[] = [];
+  const knownUnitKeys = new Set<string>(UNIT_OPTIONS.map((u) => u.toLowerCase()));
+
+  for (const r of registrations) {
+    const unitName = r.place.trim();
+    if (!unitName) continue;
+    const key = unitName.toLowerCase();
+    unitCounts.set(key, (unitCounts.get(key) ?? 0) + 1);
+    if (!knownUnitKeys.has(key)) {
+      knownUnitKeys.add(key);
+      extraUnits.push(unitName);
+    }
+  }
+  const availableUnits: string[] = [...UNIT_OPTIONS, ...extraUnits];
+
+  const filteredRegistrations = registrations.filter((r) => {
+    if (unitFilter !== 'all' && r.place.trim().toLowerCase() !== unitFilter.toLowerCase()) {
+      return false;
+    }
+    if (statusFilter === 'attended' && !r.checkedIn) return false;
+    if (statusFilter === 'pending' && r.checkedIn) return false;
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.phone.toLowerCase().includes(q) ||
+      r.ticketNumber.toLowerCase().includes(q) ||
+      r.studentClass.toLowerCase().includes(q) ||
+      r.institution.toLowerCase().includes(q) ||
+      r.place.toLowerCase().includes(q)
+    );
+  });
+
+  const activeUnitStats: AdminStats =
+    unitFilter === 'all'
+      ? stats
+      : (() => {
+          const unitRows = registrations.filter(
+            (r) => r.place.trim().toLowerCase() === unitFilter.toLowerCase()
+          );
+          const attended = unitRows.filter((r) => r.checkedIn).length;
+          return {
+            total: unitRows.length,
+            attended,
+            pending: Math.max(0, unitRows.length - attended),
+          };
+        })();
+
+  function handleExportCsv() {
+    downloadRegistrationsCsv(filteredRegistrations);
+  }
+
+  async function handleExportPdf() {
+    setExportingPdf(true);
+    try {
+      const { downloadRegistrationsPdf } = await import('../utils/pdfExport');
+      const filterParts: string[] = [];
+      if (unitFilter !== 'all') filterParts.push(`Unit: ${unitFilter}`);
+      if (statusFilter === 'attended') filterParts.push('Attended only');
+      else if (statusFilter === 'pending') filterParts.push('Pending check-in');
+      if (searchQuery.trim()) filterParts.push(`Search: "${searchQuery.trim()}"`);
+
+      downloadRegistrationsPdf(
+        filteredRegistrations,
+        program,
+        activeUnitStats,
+        filterParts.length > 0 ? filterParts.join(' · ') : undefined
+      );
     } catch {
       setDataError(t.genericError);
     } finally {
-      setLoadingData(false);
-    }
-  }, [token, handleAuthExpired, t.genericError]);
-
-  useEffect(() => {
-    if (token) {
-      void fetchRegistrations();
-    }
-  }, [token, fetchRegistrations]);
-
-  async function handleSetupSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError(null);
-
-    const trimmedUser = username.trim();
-    if (!/^[a-zA-Z0-9._-]{3,40}$/.test(trimmedUser)) {
-      setAuthError(t.usernameInvalid);
-      return;
-    }
-    if (password.length < 6) {
-      setAuthError(t.passwordTooShort);
-      return;
-    }
-    if (password !== confirmPassword) {
-      setAuthError(t.passwordMismatch);
-      return;
-    }
-
-    setAuthLoading(true);
-    try {
-      const res = await fetch('/api/admin/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: trimmedUser, password }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        username?: string;
-        role?: AdminSession['role'];
-        error?: string;
-      };
-      if (!res.ok || !data.token || !data.username || !data.role) {
-        setAuthError(data.error || t.genericError);
-        return;
-      }
-      setPassword('');
-      setConfirmPassword('');
-      onSetSession({ token: data.token, username: data.username, role: data.role });
-    } catch {
-      setAuthError(t.genericError);
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
-  async function handleLoginSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError(null);
-    if (!username.trim() || !password) return;
-
-    setAuthLoading(true);
-    try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        username?: string;
-        role?: AdminSession['role'];
-        error?: string;
-      };
-      if (!res.ok || !data.token || !data.username || !data.role) {
-        setAuthError(data.error || t.genericError);
-        return;
-      }
-      setPassword('');
-      setActiveTab('registrations');
-      onSetSession({ token: data.token, username: data.username, role: data.role });
-    } catch {
-      setAuthError(t.genericError);
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
-  async function handleExportCsv() {
-    if (!token) return;
-    setExportingCsv(true);
-    try {
-      const res = await fetch('/api/admin/export.csv', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      if (!res.ok) throw new Error('Export failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `registrations-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      setDataError(t.genericError);
-    } finally {
-      setExportingCsv(false);
+      setExportingPdf(false);
     }
   }
 
   async function handleQuickCheckIn(record: TicketRecord) {
-    if (!token) return;
+    if (!session) return;
     setCheckingInId(record.id);
     try {
-      const res = await fetch('/api/admin/checkin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ code: record.ticketNumber, manual: true }),
-      });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      await fetchRegistrations();
+      await performCheckInInFirestore(record.ticketNumber, true, session.email);
+    } catch {
+      setDataError(t.genericError);
     } finally {
       setCheckingInId(null);
     }
   }
 
   async function handleDeleteRecord(id: string) {
-    if (!token) return;
+    if (!session) return;
     try {
-      const res = await fetch(`/api/admin/registrations/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
+      await deleteRegistrationFromFirestore(id);
       setPendingDeleteId(null);
-      await fetchRegistrations();
     } catch {
       setDataError(t.genericError);
     }
@@ -283,28 +308,23 @@ export default function AdminDashboard({
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) return;
+    if (!session) return;
     setSavingSettings(true);
     setSettingsSaved(false);
     try {
-      const res = await fetch('/api/admin/program', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(settingsForm),
+      const updated = await saveProgramConfigToFirestore({
+        ...settingsForm,
+        nameMl: settingsForm.name,
+        dateMl: settingsForm.date,
+        venueMl: settingsForm.venue,
+        defaultLanguage: 'en',
+        coverImageUrl: program.coverImageUrl,
       });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      const data = (await res.json()) as { program?: ProgramConfig };
-      if (data.program) {
-        onProgramUpdated(data.program);
-        setSettingsSaved(true);
-        window.setTimeout(() => setSettingsSaved(false), 3000);
-      }
+      onProgramUpdated(updated);
+      setSettingsSaved(true);
+      window.setTimeout(() => setSettingsSaved(false), 3000);
+    } catch {
+      setDataError(t.genericError);
     } finally {
       setSavingSettings(false);
     }
@@ -313,7 +333,7 @@ export default function AdminDashboard({
   async function handleCoverFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !token) return;
+    if (!file || !session) return;
 
     setCoverError(null);
     setCoverMessage(null);
@@ -330,37 +350,11 @@ export default function AdminDashboard({
 
     setUploadingCover(true);
     try {
-      const imageBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () =>
-          typeof reader.result === 'string'
-            ? resolve(reader.result)
-            : reject(new Error('Read failed'));
-        reader.onerror = () => reject(new Error('Read failed'));
-        reader.readAsDataURL(file);
+      const imageDataUrl = await uploadProgramCoverToFirestore(file);
+      onProgramUpdated({
+        ...program,
+        coverImageUrl: imageDataUrl,
       });
-
-      const res = await fetch('/api/admin/program/cover', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ imageBase64 }),
-      });
-
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-
-      const data = (await res.json()) as { program?: ProgramConfig; error?: string };
-      if (!res.ok || !data.program) {
-        setCoverError(data.error || t.genericError);
-        return;
-      }
-
-      onProgramUpdated(data.program);
       setCoverMessage(t.coverUpdatedMsg);
       window.setTimeout(() => setCoverMessage(null), 3500);
     } catch {
@@ -371,25 +365,16 @@ export default function AdminDashboard({
   }
 
   async function handleResetCover() {
-    if (!token) return;
+    if (!session) return;
     setCoverError(null);
     setCoverMessage(null);
     setUploadingCover(true);
     try {
-      const res = await fetch('/api/admin/program/cover', {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+      await deleteProgramCoverFromFirestore();
+      onProgramUpdated({
+        ...program,
+        coverImageUrl: null,
       });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      const data = (await res.json()) as { program?: ProgramConfig; error?: string };
-      if (!res.ok || !data.program) {
-        setCoverError(data.error || t.genericError);
-        return;
-      }
-      onProgramUpdated(data.program);
       setCoverMessage(t.coverResetMsg);
       window.setTimeout(() => setCoverMessage(null), 3500);
     } catch {
@@ -399,42 +384,53 @@ export default function AdminDashboard({
     }
   }
 
-  const filteredRegistrations = registrations.filter((r) => {
-    if (statusFilter === 'attended' && !r.checkedIn) return false;
-    if (statusFilter === 'pending' && r.checkedIn) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.trim().toLowerCase();
-    return (
-      r.name.toLowerCase().includes(q) ||
-      r.phone.toLowerCase().includes(q) ||
-      r.ticketNumber.toLowerCase().includes(q) ||
-      r.studentClass.toLowerCase().includes(q) ||
-      r.institution.toLowerCase().includes(q) ||
-      r.place.toLowerCase().includes(q)
-    );
-  });
-
   const attendancePct =
     stats.total > 0 ? Math.round((stats.attended / stats.total) * 100) : 0;
 
-  // --- Unauthenticated Username & Password Login / Setup Gate ---
-  if (!session || !token) {
-    const isSetup = authStatus?.needsSetup === true;
-
+  // --- Unauthenticated Google Email Sign-In Gate ---
+  if (!session) {
     return (
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
         <div className="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6">
           <div className="space-y-2">
             <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-800 flex items-center justify-center">
-              <Lock className="w-5 h-5" aria-hidden="true" />
+              <Mail className="w-5 h-5" aria-hidden="true" />
             </div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-              {isSetup ? t.adminSetupTitle : t.adminLoginTitle}
+              {t.adminLoginTitle}
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              {isSetup ? t.adminSetupSubtitle : t.adminLoginSubtitle}
+              {t.googleLoginSubtitle}
             </p>
           </div>
+
+          {deniedEmail !== null && (
+            <div
+              role="alert"
+              className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm space-y-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1 min-w-0">
+                  <p className="font-semibold">{t.googleAccessDeniedTitle}</p>
+                  {deniedEmail && (
+                    <p className="font-mono text-xs text-amber-900 break-all">{deniedEmail}</p>
+                  )}
+                  <p className="text-xs text-amber-900/90 leading-relaxed">
+                    {t.googleAccessDeniedDesc}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn()}
+                disabled={googleLoading}
+                className="w-full min-h-[40px] px-4 py-2 rounded-lg bg-white border border-amber-300 hover:bg-amber-100/60 text-amber-950 font-medium text-xs transition-colors cursor-pointer"
+              >
+                {t.switchGoogleAccountBtn}
+              </button>
+            </div>
+          )}
 
           {authError && (
             <div
@@ -446,101 +442,33 @@ export default function AdminDashboard({
             </div>
           )}
 
-          <form
-            onSubmit={isSetup ? handleSetupSubmit : handleLoginSubmit}
-            className="space-y-4"
+          {/* Google Email Sign-In Button */}
+          <button
+            type="button"
+            onClick={() => void handleGoogleSignIn()}
+            disabled={googleLoading}
+            className="w-full min-h-[50px] px-5 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] text-white font-semibold text-sm flex items-center justify-center gap-3 transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
           >
-            <div>
-              <label
-                htmlFor="admin-username"
-                className="block text-sm font-medium text-slate-800 mb-1.5"
-              >
-                {t.usernameLabel}
-              </label>
-              <div className="relative">
-                <User
-                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="admin-username"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder={t.usernamePlaceholder}
-                  className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-base font-mono focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="admin-password"
-                className="block text-sm font-medium text-slate-800 mb-1.5"
-              >
-                {t.passwordLabel}
-              </label>
-              <div className="relative">
-                <KeyRound
-                  className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="admin-password"
-                  type="password"
-                  required
-                  autoComplete={isSetup ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t.passwordPlaceholder}
-                  className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                />
-              </div>
-            </div>
-
-            {isSetup && (
-              <div>
-                <label
-                  htmlFor="admin-password-confirm"
-                  className="block text-sm font-medium text-slate-800 mb-1.5"
-                >
-                  {t.confirmPasswordLabel}
-                </label>
-                <div className="relative">
-                  <KeyRound
-                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="admin-password-confirm"
-                    type="password"
-                    required
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder={t.confirmPasswordPlaceholder}
-                    className="w-full min-h-[48px] pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-base focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              {authLoading
-                ? isSetup
-                  ? t.settingUp
-                  : t.signingIn
-                : isSetup
-                ? t.setupBtn
-                : t.loginBtn}
-            </button>
-          </form>
+            <svg className="w-5 h-5 shrink-0 bg-white rounded-full p-0.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.51 5.51 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.57-5.15 3.57-8.65z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.96 6.72-4.96z"
+              />
+            </svg>
+            <span>{googleLoading ? t.googleSigningIn : t.googleSignInBtn}</span>
+          </button>
 
           <div className="pt-2 border-t border-slate-100 text-center">
             <button
@@ -571,7 +499,7 @@ export default function AdminDashboard({
   ];
 
   const navItems = allNavItems.filter((item) => !item.adminOnly || isFullAdmin);
-  const programName = lang === 'ml' ? program.nameMl || program.name : program.name;
+  const programName = program.name;
   const roleLabel =
     session.role === 'owner'
       ? t.ownerBadgeLabel
@@ -611,12 +539,12 @@ export default function AdminDashboard({
           </div>
 
           <div className="pt-4 mt-6 border-t border-slate-100 space-y-2">
-            <p className="px-3 text-xs text-slate-500 font-mono truncate">
-              @{session.username}
+            <p className="px-3 text-xs text-slate-500 truncate" title={session.email || session.username}>
+              {session.email || `@${session.username}`}
             </p>
             <button
               type="button"
-              onClick={() => onSetSession(null)}
+              onClick={() => void handleSignOut()}
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 flex items-center gap-3 transition-colors cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -643,21 +571,18 @@ export default function AdminDashboard({
                 <>
                   <button
                     type="button"
-                    onClick={() => void fetchRegistrations()}
-                    disabled={loadingData}
-                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => void handleExportPdf()}
+                    disabled={exportingPdf || filteredRegistrations.length === 0}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${loadingData ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span className="hidden sm:inline">{t.refreshBtn}</span>
+                    <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t.exportPdfBtn}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleExportCsv()}
-                    disabled={exportingCsv}
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    onClick={handleExportCsv}
+                    disabled={filteredRegistrations.length === 0}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
                     <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>{t.exportCsvBtn}</span>
@@ -666,7 +591,7 @@ export default function AdminDashboard({
               )}
               <button
                 type="button"
-                onClick={() => onSetSession(null)}
+                onClick={() => void handleSignOut()}
                 aria-label={t.logoutBtn}
                 className="md:hidden min-h-[42px] min-w-[42px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 flex items-center justify-center cursor-pointer"
               >
@@ -706,28 +631,58 @@ export default function AdminDashboard({
           {/* Active Tab Body */}
           {activeTab === 'registrations' && (
             <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
-                <div className="relative flex-1 max-w-md">
-                  <Search
-                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t.searchPlaceholder}
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 transition-colors"
-                  />
+              <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+                <div className="flex flex-col sm:flex-row gap-3 flex-1">
+                  <div className="relative flex-1 max-w-md">
+                    <Search
+                      className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={t.searchPlaceholder}
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 transition-colors"
+                    />
+                  </div>
+
+                  {/* Unit Filter Dropdown (All Units + individual Units with counts) */}
+                  <div className="relative sm:w-56 shrink-0">
+                    <MapPin
+                      className="w-4 h-4 text-teal-700 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <select
+                      aria-label="Filter by Unit"
+                      value={unitFilter}
+                      onChange={(e) => setUnitFilter(e.target.value)}
+                      className="w-full min-h-[44px] pl-9 pr-9 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium text-slate-800 appearance-none cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-700/20 focus:border-teal-700 transition-colors"
+                    >
+                      <option value="all">All Units ({registrations.length})</option>
+                      {availableUnits.map((unit) => {
+                        const count = unitCounts.get(unit.toLowerCase()) ?? 0;
+                        return (
+                          <option key={unit} value={unit}>
+                            {unit} ({count})
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <ChevronDown
+                      className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full sm:w-auto">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-full lg:w-auto shrink-0">
                   {(['all', 'attended', 'pending'] as StatusFilter[]).map((f) => (
                     <button
                       key={f}
                       type="button"
                       onClick={() => setStatusFilter(f)}
-                      className={`flex-1 sm:flex-none min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex-1 lg:flex-none min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                         statusFilter === f
                           ? 'bg-white text-slate-900 shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
@@ -742,6 +697,25 @@ export default function AdminDashboard({
                   ))}
                 </div>
               </div>
+
+              {unitFilter !== 'all' && (
+                <div className="px-4 sm:px-5 py-2.5 bg-teal-50/70 border-b border-teal-100 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                  <div className="flex items-center gap-2 text-teal-900 font-medium">
+                    <MapPin className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
+                    <span>
+                      Unit: <strong>{unitFilter}</strong> — {activeUnitStats.total} registered,{' '}
+                      {activeUnitStats.attended} attended
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setUnitFilter('all')}
+                    className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-2 cursor-pointer"
+                  >
+                    Show All Units
+                  </button>
+                </div>
+              )}
 
               {dataError && (
                 <div className="m-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center gap-2">
@@ -971,21 +945,10 @@ export default function AdminDashboard({
           )}
 
           {activeTab === 'checkin' && (
-            <QrCheckInScanner
-              token={token}
-              lang={lang}
-              onAuthExpired={handleAuthExpired}
-              onCheckInSuccess={() => void fetchRegistrations()}
-            />
+            <QrCheckInScanner staffEmail={session.email} lang={lang} />
           )}
 
-          {activeTab === 'shared' && isFullAdmin && (
-            <SharedAccessPanel
-              token={token}
-              lang={lang}
-              onAuthExpired={handleAuthExpired}
-            />
-          )}
+          {activeTab === 'shared' && isFullAdmin && <SharedAccessPanel lang={lang} />}
 
           {activeTab === 'poster' && <PosterQrPanel program={program} lang={lang} />}
 
@@ -1013,10 +976,7 @@ export default function AdminDashboard({
 
                 <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200 h-44 sm:h-52">
                   <img
-                    src={
-                      program.coverImageUrl ||
-                      '/src/assets/images/event_hero_banner_1796466037342.jpg'
-                    }
+                    src={program.coverImageUrl || heroBannerImg}
                     alt={programName}
                     className="w-full h-full object-cover"
                   />
@@ -1097,142 +1057,68 @@ export default function AdminDashboard({
               )}
 
               <form onSubmit={handleSaveSettings} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programNameEnLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.name}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, name: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programNameMlLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.nameMl}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, nameMl: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-800 mb-1.5">
+                    Program Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settingsForm.name}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, name: e.target.value }))
+                    }
+                    className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
+                  />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programDateLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.date}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, date: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programDateMlLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.dateMl}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, dateMl: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-800 mb-1.5">
+                    {t.dateLabel}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settingsForm.date}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, date: e.target.value }))
+                    }
+                    className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
+                  />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programVenueEnLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.venue}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, venue: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.programVenueMlLabel}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={settingsForm.venueMl}
-                      onChange={(e) =>
-                        setSettingsForm((prev) => ({ ...prev, venueMl: e.target.value }))
-                      }
-                      className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-800 mb-1.5">
+                    {t.venueLabel}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={settingsForm.venue}
+                    onChange={(e) =>
+                      setSettingsForm((prev) => ({ ...prev, venue: e.target.value }))
+                    }
+                    className="w-full min-h-[46px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-700/25 focus:border-teal-700"
+                  />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-800 mb-1.5">
-                      {t.defaultLangLabel}
-                    </label>
-                    <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-                      {(['en', 'ml'] as Language[]).map((code) => (
-                        <button
-                          key={code}
-                          type="button"
-                          onClick={() =>
-                            setSettingsForm((prev) => ({ ...prev, defaultLanguage: code }))
-                          }
-                          className={`flex-1 min-h-[38px] text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                            settingsForm.defaultLanguage === code
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {code === 'en' ? 'English' : 'മലയാളം'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-end">
-                    <label className="flex items-center gap-3 min-h-[46px] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={settingsForm.registrationOpen}
-                        onChange={(e) =>
-                          setSettingsForm((prev) => ({
-                            ...prev,
-                            registrationOpen: e.target.checked,
-                          }))
-                        }
-                        className="w-5 h-5 rounded accent-teal-700"
-                      />
-                      <span className="text-sm font-medium text-slate-800">
-                        {t.registrationOpenLabel}
-                      </span>
-                    </label>
-                  </div>
+                <div className="pt-1">
+                  <label className="flex items-center gap-3 min-h-[46px] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={settingsForm.registrationOpen}
+                      onChange={(e) =>
+                        setSettingsForm((prev) => ({
+                          ...prev,
+                          registrationOpen: e.target.checked,
+                        }))
+                      }
+                      className="w-5 h-5 rounded accent-teal-700"
+                    />
+                    <span className="text-sm font-medium text-slate-800">
+                      {t.registrationOpenLabel}
+                    </span>
+                  </label>
                 </div>
 
                 <div className="pt-2">

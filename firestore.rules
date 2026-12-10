@@ -77,6 +77,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProgramCover(data) {
+      return data.keys().hasAll(['imageDataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['imageDataUrl', 'updatedAt'])
+        && data.imageDataUrl is string
+        && data.imageDataUrl.size() >= 30
+        && data.imageDataUrl.size() <= 500000
+        && data.imageDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSharedAccess(data) {
       return data.keys().hasAll([
           'email', 'role', 'label', 'addedByUid', 'addedByEmail', 'createdAt', 'updatedAt'
@@ -129,12 +139,13 @@ service cloud.firestore {
     match /program/{docId} {
       allow get: if isValidId(docId) && docId == 'config';
       allow list: if false;
-      allow create: if isFullAdmin()
+      allow create: if isVerifiedUser()
         && isValidId(docId)
         && docId == 'config'
         && isValidProgramConfig(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isFullAdmin()
+        && incoming().updatedAt == request.time
+        && isFullAdmin();
+      allow update: if isVerifiedUser()
         && isValidId(docId)
         && docId == 'config'
         && isValidProgramConfig(incoming())
@@ -142,25 +153,50 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'nameMl', 'date', 'dateMl', 'venue', 'venueMl',
           'defaultLanguage', 'registrationOpen', 'updatedAt'
-        ]);
+        ])
+        && isFullAdmin();
       allow delete: if false;
+    }
+
+    // Public registration page cover image (zero PII, Full Admin write only)
+    match /program_cover/{docId} {
+      allow get: if isValidId(docId) && docId == 'current';
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(docId)
+        && docId == 'current'
+        && isValidProgramCover(incoming())
+        && incoming().updatedAt == request.time
+        && isFullAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(docId)
+        && docId == 'current'
+        && isValidProgramCover(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['imageDataUrl', 'updatedAt'])
+        && isFullAdmin();
+      allow delete: if isVerifiedUser()
+        && isValidId(docId)
+        && docId == 'current'
+        && isFullAdmin();
     }
 
     // Shared access collaborator allowlist
     match /shared_access/{emailId} {
       allow get: if isVerifiedUser()
         && isValidId(emailId)
-        && (isFullAdmin() || emailId == emailToDocId(request.auth.token.email));
-      allow list: if isFullAdmin() && resource.data.email is string;
-      allow create: if isFullAdmin()
+        && (emailId == emailToDocId(request.auth.token.email) || isFullAdmin());
+      allow list: if isVerifiedUser() && request.query.limit <= 200 && isFullAdmin();
+      allow create: if isVerifiedUser()
         && isValidId(emailId)
         && isValidSharedAccess(incoming())
         && emailId == emailToDocId(incoming().email)
         && incoming().addedByUid == request.auth.uid
         && incoming().addedByEmail == request.auth.token.email.lower()
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isFullAdmin()
+        && incoming().updatedAt == request.time
+        && isFullAdmin();
+      allow update: if isVerifiedUser()
         && isValidId(emailId)
         && isValidSharedAccess(incoming())
         && incoming().email == existing().email
@@ -168,14 +204,15 @@ service cloud.firestore {
         && incoming().addedByEmail == existing().addedByEmail
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'label', 'updatedAt']);
-      allow delete: if isFullAdmin() && isValidId(emailId);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'label', 'updatedAt'])
+        && isFullAdmin();
+      allow delete: if isVerifiedUser() && isValidId(emailId) && isFullAdmin();
     }
 
     // Private student registrations (create-only for public; read/check-in for authorized staff)
     match /registrations/{registrationId} {
-      allow get: if isAuthorizedStaff() && isValidId(registrationId);
-      allow list: if isAuthorizedStaff() && resource.data.ticketNumber is string;
+      allow get: if isVerifiedUser() && isValidId(registrationId) && isAuthorizedStaff();
+      allow list: if isVerifiedUser() && request.query.limit <= 2000 && isAuthorizedStaff();
       allow create: if isValidId(registrationId)
         && isValidRegistration(incoming())
         && incoming().qrToken == ('PE2:' + registrationId + ':' + incoming().ticketNumber)
@@ -184,7 +221,7 @@ service cloud.firestore {
         && incoming().checkedInBy == ''
         && incoming().createdAt == request.time
         && isRegistrationOpen();
-      allow update: if isAuthorizedStaff()
+      allow update: if isVerifiedUser()
         && isValidId(registrationId)
         && isValidRegistration(incoming())
         && incoming().ticketNumber == existing().ticketNumber
@@ -195,6 +232,7 @@ service cloud.firestore {
         && incoming().institution == existing().institution
         && incoming().place == existing().place
         && incoming().createdAt == existing().createdAt
+        && isAuthorizedStaff()
         && (
           (existing().checkedIn == false
             && incoming().checkedIn == true
@@ -204,7 +242,7 @@ service cloud.firestore {
           || (isFullAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy']))
         );
-      allow delete: if isFullAdmin() && isValidId(registrationId);
+      allow delete: if isVerifiedUser() && isValidId(registrationId) && isFullAdmin();
     }
   }
 }

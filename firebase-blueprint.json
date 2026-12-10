@@ -205,6 +205,26 @@
         "checkedInBy",
         "createdAt"
       ]
+    },
+    "ProgramCover": {
+      "title": "ProgramCover",
+      "description": "Custom compressed cover image shown on the Student Registration page.",
+      "type": "object",
+      "properties": {
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 500000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$",
+          "description": "Compressed base64 data URL (JPG, PNG, or WebP under 500KB)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cover image was last updated"
+        }
+      },
+      "required": ["imageDataUrl", "updatedAt"]
     }
   },
   "firestore": {
@@ -213,6 +233,12 @@
         "$ref": "#/entities/ProgramConfig"
       },
       "description": "Singleton public program configuration document at /program/config."
+    },
+    "/program_cover/{docId}": {
+      "schema": {
+        "$ref": "#/entities/ProgramCover"
+      },
+      "description": "Singleton public registration cover image document at /program_cover/current."
     },
     "/shared_access/{emailId}": {
       "schema": {

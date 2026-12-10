@@ -7,6 +7,7 @@ import type {
   AdminStats,
   CheckInResult,
   ProgramConfig,
+  SharedEmailAccount,
   SharedRole,
   SharedUserAccount,
   StudentRegistrationInput,
@@ -57,6 +58,16 @@ db.exec(`
     UNIQUE(normalized_name, normalized_phone)
   );
 
+  CREATE TABLE IF NOT EXISTS shared_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK(role IN ('admin', 'scanner')),
+    label TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS program_cover (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     mime_type TEXT NOT NULL,
@@ -78,10 +89,10 @@ try {
 const DEFAULT_SETTINGS: Record<string, string> = {
   program_name: "Muta'allim Sammelanam",
   program_name_ml: 'മുതഅല്ലിം സമ്മേളനം',
-  program_date: 'Friday, 11 December 2026, 09:30 AM – 06:00 PM',
-  program_date_ml: '2026 ഡിസംബർ 11, വെള്ളി, രാവിലെ 9:30 മുതൽ വൈകുന്നേരം 6:00 വരെ',
-  program_venue: 'Nasirul Ulum Madrasa, Venniyur',
-  program_venue_ml: 'നാസിറുൽ ഉലൂം മദ്രസ, വെന്നിയൂർ',
+  program_date: '12.12.26 | Saturday',
+  program_date_ml: '12.12.26 | ശനി',
+  program_venue: 'Aarumada',
+  program_venue_ml: 'ആറുമട',
   default_language: 'en',
   registration_open: 'true',
   ticket_seq: '1000',
@@ -434,8 +445,173 @@ export function authenticateAdminLogin(
 export interface VerifiedSession {
   id: number;
   username: string;
+  email?: string;
   role: AccessRole;
   isEnv: boolean;
+  authType?: 'google' | 'password';
+}
+
+// --- Google Email Access & Shared Email Allowlist ---
+
+interface SharedEmailRow {
+  id: number;
+  email: string;
+  role: SharedRole;
+  label: string;
+  added_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const getSharedEmailByAddressStmt = db.prepare(
+  'SELECT * FROM shared_emails WHERE email = ?'
+);
+const getSharedEmailByIdStmt = db.prepare(
+  'SELECT * FROM shared_emails WHERE id = ?'
+);
+const listSharedEmailsStmt = db.prepare(
+  'SELECT * FROM shared_emails ORDER BY id ASC'
+);
+const insertSharedEmailStmt = db.prepare(`
+  INSERT INTO shared_emails (email, role, label, added_by, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+const updateSharedEmailStmt = db.prepare(
+  'UPDATE shared_emails SET role = ?, label = ?, updated_at = ? WHERE id = ?'
+);
+const deleteSharedEmailStmt = db.prepare(
+  'DELETE FROM shared_emails WHERE id = ?'
+);
+
+export function getOwnerEmail(): string {
+  const envEmail = process.env.ADMIN_OWNER_EMAIL?.trim().toLowerCase();
+  if (envEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(envEmail)) {
+    return envEmail;
+  }
+  return 'muhammedjaisal23@gmail.com';
+}
+
+function isValidEmailAddress(email: string): boolean {
+  return email.length >= 5 && email.length <= 160 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+export function resolveEmailAccess(emailRaw: string): VerifiedSession | null {
+  const email = emailRaw.trim().toLowerCase();
+  if (!isValidEmailAddress(email)) return null;
+
+  if (email === getOwnerEmail()) {
+    return {
+      id: 0,
+      username: email,
+      email,
+      role: 'owner',
+      isEnv: false,
+      authType: 'google',
+    };
+  }
+
+  const row = getSharedEmailByAddressStmt.get(email) as unknown as SharedEmailRow | undefined;
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    username: row.email,
+    email: row.email,
+    role: row.role,
+    isEnv: false,
+    authType: 'google',
+  };
+}
+
+export function listSharedEmails(): SharedEmailAccount[] {
+  const ownerEmail = getOwnerEmail();
+  const list: SharedEmailAccount[] = [
+    {
+      id: '0',
+      email: ownerEmail,
+      role: 'owner',
+      label: 'Primary Owner',
+      addedBy: 'system',
+      createdAt: '',
+    },
+  ];
+  const rows = listSharedEmailsStmt.all() as unknown as SharedEmailRow[];
+  for (const r of rows) {
+    list.push({
+      id: String(r.id),
+      email: r.email,
+      role: r.role,
+      label: r.label,
+      addedBy: r.added_by,
+      createdAt: r.created_at,
+    });
+  }
+  return list;
+}
+
+export function createSharedEmail(params: {
+  email: string;
+  role: SharedRole;
+  label: string;
+  addedBy: string;
+}):
+  | { ok: true; account: SharedEmailAccount }
+  | { ok: false; code: 'VALIDATION' | 'DUPLICATE'; reason: string } {
+  const email = params.email.trim().toLowerCase();
+  if (!isValidEmailAddress(email)) {
+    return { ok: false, code: 'VALIDATION', reason: 'Please enter a valid email address.' };
+  }
+  if (email === getOwnerEmail()) {
+    return { ok: false, code: 'DUPLICATE', reason: 'This email already has Primary Owner access.' };
+  }
+  const role: SharedRole = params.role === 'admin' ? 'admin' : 'scanner';
+  const label = cleanText(params.label || '', 80);
+  const now = new Date().toISOString();
+
+  try {
+    const res = insertSharedEmailStmt.run(email, role, label, params.addedBy, now, now);
+    return {
+      ok: true,
+      account: {
+        id: String(res.lastInsertRowid),
+        email,
+        role,
+        label,
+        addedBy: params.addedBy,
+        createdAt: now,
+      },
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('UNIQUE constraint failed')) {
+      return { ok: false, code: 'DUPLICATE', reason: 'This email already has shared access.' };
+    }
+    throw err;
+  }
+}
+
+export function updateSharedEmail(
+  id: number,
+  updates: { role?: SharedRole; label?: string }
+): { ok: boolean; reason?: string } {
+  if (!Number.isInteger(id) || id <= 0) return { ok: false, reason: 'Invalid email access ID.' };
+  const existing = getSharedEmailByIdStmt.get(id) as unknown as SharedEmailRow | undefined;
+  if (!existing) return { ok: false, reason: 'Email entry not found.' };
+
+  const nextRole: SharedRole =
+    updates.role === 'admin' || updates.role === 'scanner' ? updates.role : existing.role;
+  const nextLabel =
+    typeof updates.label === 'string' ? cleanText(updates.label, 80) : existing.label;
+  const now = new Date().toISOString();
+
+  updateSharedEmailStmt.run(nextRole, nextLabel, now, id);
+  return { ok: true };
+}
+
+export function deleteSharedEmail(id: number): boolean {
+  if (!Number.isInteger(id) || id <= 0) return false;
+  const res = deleteSharedEmailStmt.run(id);
+  return Number(res.changes) === 1;
 }
 
 export function createSessionToken(user: VerifiedSession): string {
@@ -443,8 +619,10 @@ export function createSessionToken(user: VerifiedSession): string {
     JSON.stringify({
       sub: user.id,
       username: user.username,
+      email: user.email || '',
       role: user.role,
       isEnv: user.isEnv,
+      authType: user.authType || 'password',
       iat: Date.now(),
       exp: Date.now() + 12 * 60 * 60 * 1000,
       nonce: crypto.randomBytes(12).toString('hex'),
@@ -476,18 +654,26 @@ export function verifySessionToken(token: string): VerifiedSession | null {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       sub?: number;
       username?: string;
+      email?: string;
       role?: AccessRole;
       isEnv?: boolean;
+      authType?: 'google' | 'password';
       exp?: number;
     };
     if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) {
       return null;
     }
 
+    if (parsed.authType === 'google') {
+      if (typeof parsed.email !== 'string' || !parsed.email) return null;
+      // Live DB re-check so revoking a shared email or changing role applies immediately
+      return resolveEmailAccess(parsed.email);
+    }
+
     if (parsed.isEnv === true) {
       const envCreds = getEnvAdminCredentials();
       if (!envCreds) return null;
-      return { id: 0, username: envCreds.username, role: 'owner', isEnv: true };
+      return { id: 0, username: envCreds.username, role: 'owner', isEnv: true, authType: 'password' };
     }
 
     if (typeof parsed.sub !== 'number') return null;
@@ -500,6 +686,7 @@ export function verifySessionToken(token: string): VerifiedSession | null {
       username: freshUser.username,
       role: freshUser.role,
       isEnv: false,
+      authType: 'password',
     };
   } catch {
     return null;

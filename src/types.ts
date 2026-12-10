@@ -44,9 +44,21 @@ export interface AdminAuthStatus {
 }
 
 export interface AdminSession {
-  token: string;
+  token?: string;
+  uid?: string;
   username: string;
+  email: string;
+  displayName?: string;
   role: AccessRole;
+}
+
+export interface SharedEmailAccount {
+  id: string;
+  email: string;
+  role: AccessRole;
+  label: string;
+  addedBy: string;
+  createdAt: string;
 }
 
 export interface SharedUserAccount {

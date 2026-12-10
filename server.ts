@@ -8,23 +8,29 @@ import {
   claimInitialOwnerAccount,
   createRegistration,
   createSessionToken,
+  createSharedEmail,
   createSharedUser,
   deleteProgramCover,
   deleteRegistrationById,
+  deleteSharedEmail,
   deleteSharedUser,
   exportRegistrationsCsv,
   getAdminAuthStatus,
   getProgramConfig,
   getProgramCover,
   listAllRegistrations,
+  listSharedEmails,
   listSharedUsers,
   performCheckIn,
+  resolveEmailAccess,
   saveProgramCover,
   updateProgramConfig,
+  updateSharedEmail,
   updateSharedUser,
   verifySessionToken,
 } from './server/db.ts';
 import type { VerifiedSession } from './server/db.ts';
+import { verifyFirebaseIdToken } from './server/firebaseVerify.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -216,8 +222,57 @@ async function startServer() {
     res.json({
       token,
       username: user.username,
+      email: '',
       role: user.role,
     });
+  });
+
+  app.post('/api/admin/google-login', async (req, res) => {
+    const ip = getClientIp(req);
+    if (isLoginRateLimited(ip)) {
+      res.status(429).json({ error: 'Too many sign-in attempts. Please wait 15 minutes.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : '';
+    if (!idToken || idToken.length > 8192) {
+      res.status(400).json({ error: 'Invalid Google sign-in token.' });
+      return;
+    }
+
+    try {
+      const identity = await verifyFirebaseIdToken(idToken);
+      if (!identity) {
+        recordFailedLogin(ip);
+        res.status(401).json({ error: 'Could not verify Google account. Please sign in again.' });
+        return;
+      }
+
+      const access = resolveEmailAccess(identity.email);
+      if (!access) {
+        recordFailedLogin(ip);
+        res.status(403).json({
+          code: 'ACCESS_DENIED',
+          email: identity.email,
+          error: 'This email does not have access. Ask the organizer to add your email in Shared Access.',
+        });
+        return;
+      }
+
+      clearFailedLogins(ip);
+      const token = createSessionToken(access);
+      res.json({
+        token,
+        username: access.email || identity.email,
+        email: identity.email,
+        displayName: identity.name,
+        role: access.role,
+      });
+    } catch (err) {
+      console.error('Google login verification error:', err);
+      res.status(502).json({ error: 'Unable to verify Google sign-in right now. Please try again.' });
+    }
   });
 
   // --- Authorized Staff Endpoints (Owner, Full Admin, Check-In Staff) ---
@@ -322,6 +377,57 @@ async function startServer() {
   app.delete('/api/admin/program/cover', requireFullAdmin, (_req, res) => {
     const updated = deleteProgramCover();
     res.json({ program: updated });
+  });
+
+  // --- Shared Access by Email ---
+
+  app.get('/api/admin/shared-emails', requireFullAdmin, (_req, res) => {
+    res.json({ emails: listSharedEmails() });
+  });
+
+  app.post('/api/admin/shared-emails', requireFullAdmin, (req: AuthedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const outcome = createSharedEmail({
+      email: typeof body?.email === 'string' ? body.email : '',
+      role: body?.role === 'admin' ? 'admin' : 'scanner',
+      label: typeof body?.label === 'string' ? body.label : '',
+      addedBy: req.adminUser?.email || req.adminUser?.username || 'admin',
+    });
+
+    if (!outcome.ok) {
+      res
+        .status(outcome.code === 'DUPLICATE' ? 409 : 400)
+        .json({ code: outcome.code, error: outcome.reason });
+      return;
+    }
+
+    res.status(201).json({ account: outcome.account });
+  });
+
+  app.patch('/api/admin/shared-emails/:id', requireFullAdmin, (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const body = req.body as Record<string, unknown>;
+    const outcome = updateSharedEmail(id, {
+      role: body?.role === 'admin' || body?.role === 'scanner' ? body.role : undefined,
+      label: typeof body?.label === 'string' ? body.label : undefined,
+    });
+
+    if (!outcome.ok) {
+      res.status(400).json({ error: outcome.reason || 'Could not update email access.' });
+      return;
+    }
+
+    res.json({ updated: true });
+  });
+
+  app.delete('/api/admin/shared-emails/:id', requireFullAdmin, (req, res) => {
+    const id = Number.parseInt(req.params.id, 10);
+    const deleted = deleteSharedEmail(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Shared email not found or cannot be removed.' });
+      return;
+    }
+    res.json({ deleted: true });
   });
 
   app.get('/api/admin/users', requireFullAdmin, (_req, res) => {

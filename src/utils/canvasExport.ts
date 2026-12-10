@@ -109,26 +109,26 @@ export async function downloadTicketPng(
 
   // Heading kicker
   ctx.fillStyle = '#5EEAD4';
-  ctx.font = '600 26px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
+  ctx.font = '600 24px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
   ctx.textAlign = 'left';
-  const kicker = lang === 'ml' ? 'ഔദ്യോഗിക എൻട്രി ടിക്കറ്റ്' : 'Official Entry Ticket';
-  ctx.fillText(kicker, cardX + 64, cardY + 86);
+  ctx.fillText('Venniyur Mahallu Sammelanam · December 25, 26, 27', cardX + 64, cardY + 84);
 
   // Program Title
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 48px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
   const titleLines = wrapText(ctx, programName, cardW - 128, 2);
   titleLines.forEach((line, idx) => {
-    ctx.fillText(line, cardX + 64, cardY + 156 + idx * 60);
+    ctx.fillText(line, cardX + 64, cardY + 154 + idx * 60);
   });
 
   // Date & Venue
-  const metaStartY = cardY + 166 + titleLines.length * 60;
+  const metaStartY = cardY + 164 + titleLines.length * 60;
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '500 28px "DM Sans", "Noto Sans Malayalam", sans-serif';
-  ctx.fillText(programDate, cardX + 64, metaStartY);
-  const venueLines = wrapText(ctx, programVenue, cardW - 128, 1);
-  ctx.fillText(venueLines[0], cardX + 64, metaStartY + 42);
+  ctx.fillText(`${programDate}  ·  ${programVenue}`, cardX + 64, metaStartY);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '600 22px "DM Sans", sans-serif';
+  ctx.fillText('Media · Project Council', cardX + 64, metaStartY + 40);
 
   // QR Section
   const qrCanvas = document.createElement('canvas');
@@ -305,31 +305,26 @@ export async function downloadPosterQrCardPng(
   // Header text
   ctx.textAlign = 'center';
   ctx.fillStyle = '#5EEAD4';
-  ctx.font = '600 32px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
-  ctx.fillText(
-    lang === 'ml' ? 'വിദ്യാർത്ഥി രജിസ്ട്രേഷൻ' : 'Student Registration',
-    width / 2,
-    130
-  );
+  ctx.font = '600 28px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
+  ctx.fillText('Venniyur Mahallu Sammelanam · December 25, 26, 27', width / 2, 126);
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 62px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
   const titleLines = wrapText(ctx, programName, width - 160, 2);
   titleLines.forEach((line, i) => {
-    ctx.fillText(line, width / 2, 224 + i * 76);
+    ctx.fillText(line, width / 2, 220 + i * 76);
   });
 
-  const metaY = 240 + titleLines.length * 76;
+  const metaY = 238 + titleLines.length * 76;
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '500 34px "DM Sans", "Noto Sans Malayalam", sans-serif';
-  ctx.fillText(programDate, width / 2, metaY);
-  ctx.fillText(programVenue, width / 2, metaY + 52);
+  ctx.fillText(`${programDate}  ·  ${programVenue}`, width / 2, metaY);
 
   // White QR Poster Frame
   const qrCardW = 760;
   const qrCardH = 840;
   const qrCardX = (width - qrCardW) / 2;
-  const qrCardY = metaY + 110;
+  const qrCardY = metaY + 72;
 
   drawRoundedRect(ctx, qrCardX, qrCardY, qrCardW, qrCardH, 36);
   ctx.fillStyle = '#FFFFFF';
@@ -350,18 +345,18 @@ export async function downloadPosterQrCardPng(
 
   ctx.fillStyle = '#0F766E';
   ctx.font = '700 38px "Plus Jakarta Sans", "Noto Sans Malayalam", sans-serif';
-  ctx.fillText(
-    lang === 'ml' ? 'രജിസ്റ്റർ ചെയ്യാൻ സ്കാൻ ചെയ്യുക' : 'Scan to Register',
-    width / 2,
-    qrCardY + 768
-  );
+  ctx.fillText('Scan to Register', width / 2, qrCardY + 768);
 
-  // URL footer
+  // Credit & URL footer
+  ctx.fillStyle = '#5EEAD4';
+  ctx.font = '600 26px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Media · Project Council', width / 2, height - 118);
+
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '500 24px "JetBrains Mono", monospace';
+  ctx.font = '500 22px "JetBrains Mono", monospace';
   const displayUrl = registrationUrl.replace(/^https?:\/\//, '');
   const urlLines = wrapText(ctx, displayUrl, width - 140, 1);
-  ctx.fillText(urlLines[0], width / 2, height - 76);
+  ctx.fillText(urlLines[0], width / 2, height - 68);
 
   triggerDownload(canvas.toDataURL('image/png'), 'program-poster-registration-qr.png');
 }
